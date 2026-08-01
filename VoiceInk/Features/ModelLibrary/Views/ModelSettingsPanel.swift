@@ -294,6 +294,7 @@ private struct EnhancementModelSettingsView: View {
 private struct AdvancedModelSettingsSection: View {
     @AppStorage("IsVADEnabled") private var isVADEnabled = true
     @AppStorage("AppendTrailingSpace") private var appendTrailingSpace = true
+    @AppStorage("AutoEnterAfterTranscription") private var autoEnterAfterTranscription = false
     @AppStorage("PrewarmModelOnWake") private var prewarmModelOnWake = true
     @AppStorage(CloudTranscriptionSettings.timeoutKey) private var cloudTimeout =
         CloudTranscriptionSettings.defaultTimeout
@@ -307,6 +308,16 @@ private struct AdvancedModelSettingsSection: View {
                 }
             }
             .searchAnchor(.addSpaceAfterPaste)
+
+            Toggle(isOn: $autoEnterAfterTranscription) {
+                HStack(spacing: 4) {
+                    Text("Auto Enter After Paste")
+                    InfoTip(
+                        "Press Return after pasting, in every app. Modes that define their own auto-send key keep it."
+                    )
+                }
+            }
+            .toggleStyle(.switch)
 
             Toggle(isOn: $isVADEnabled) {
                 HStack(spacing: 4) {

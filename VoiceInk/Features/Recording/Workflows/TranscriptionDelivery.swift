@@ -49,7 +49,13 @@ final class TranscriptionDelivery {
         }
 
         if let text = request.text {
-            let sendKey = request.sendAfterPaste ? FinishAndSendSettings.selectedKey : request.output.autoSendKey
+            var sendKey = request.sendAfterPaste ? FinishAndSendSettings.selectedKey : request.output.autoSendKey
+            // Fork: global fallback, send Return unless the active mode already picked a key.
+            if sendKey == .none, request.output.outputMode == .paste,
+                UserDefaults.standard.bool(forKey: "AutoEnterAfterTranscription")
+            {
+                sendKey = .enter
+            }
             return await paste(text, sendKey: sendKey, actions: actions)
         } else {
             await actions.dismiss()
