@@ -40,6 +40,11 @@ final class UpdaterViewModel: NSObject, ObservableObject, SPUUpdaterDelegate {
         defaults.removeObject(forKey: DefaultsKey.legacyInteractedVersions)
         defaults.removeObject(forKey: DefaultsKey.legacyAvailableUpdate)
 
+        #if LOCAL_BUILD
+            // Sparkle cannot update an ad-hoc signed local build, so never nag about releases.
+            updater.automaticallyChecksForUpdates = false
+        #endif
+
         automaticallyChecksForUpdates = updater.automaticallyChecksForUpdates
 
         updater.publisher(for: \.canCheckForUpdates)
