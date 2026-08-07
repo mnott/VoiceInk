@@ -61,7 +61,7 @@ final class TranscriptionDelivery {
             {
                 sendKey = .enter
             }
-            return await paste(text, sendKey: sendKey, actions: actions)
+            return await paste(text, sendKey: sendKey, explicitSendKey: request.sendAfterPaste, actions: actions)
         } else {
             await actions.dismiss()
             return nil
@@ -129,15 +129,33 @@ final class TranscriptionDelivery {
             return nil
         }
 
-        let commandText = deliverableText(from: text)
-        // Fork: a custom command delivers text like a paste, so it honors the mode's auto-send
-        // key and the global "Auto Enter" fallback too. Sent only after the command succeeds.
+        // Fork: captured before the panel is dismissed, since focus moves during that. An explicit
+        // per-app rule wins outright over the mode's auto-send key and the app-wide preferences.
+        let rule = item.sendAfterPaste ? nil : frontmostRule()
+        let rawCommandText = deliverableText(from: text)
         var finishAndSendKey: FinishAndSendKey = item.sendAfterPaste ? FinishAndSendSettings.selectedKey : item.output.autoSendKey
-        if finishAndSendKey == .none, UserDefaults.standard.bool(forKey: "AutoEnterAfterTranscription") {
+        if finishAndSendKey == .none, rule == nil, !item.sendAfterPaste,
+            UserDefaults.standard.bool(forKey: "AutoEnterAfterTranscription")
+        {
             finishAndSendKey = .enter
+        }
+        let commandText: String
+        var sendInsertPrefix = false
+        if let rule {
+            commandText = PinnedDestinationEnterRuleStore.deliveredText(
+                rawCommandText, appendReturn: rule.appendReturn, appendSpace: rule.appendSpace)
+            finishAndSendKey = rule.appendReturn ? .enter : .none
+            sendInsertPrefix = rule.sendInsertPrefix
+        } else {
+            commandText = rawCommandText
         }
         SoundManager.shared.playStopSound()
         await actions.dismiss()
+
+        if sendInsertPrefix {
+            CursorPaster.performInsertModePrefix()
+            try? await Task.sleep(nanoseconds: UInt64(Self.insertModeSettleDelaySeconds * 1_000_000_000))
+        }
 
         // Same as paste: credit the app in front.
         let targetApp = Self.frontmostTargetApp()
@@ -145,6 +163,19 @@ final class TranscriptionDelivery {
             await runCustomCommand(command: command, commandText: commandText, finishAndSendKey: finishAndSendKey)
         }
         return targetApp
+    }
+
+    /// Settle delay between the insert-mode prefix and the text delivery that follows it.
+    private static let insertModeSettleDelaySeconds: Double = 0.1
+
+    /// The per-app rule for whatever is frontmost right now. Must be called before dismissing
+    /// the panel: the rule has to reflect the app the user was looking at when dictation finished.
+    private func frontmostRule() -> PinnedDestinationEnterRule? {
+        guard let bundleIdentifier = NSWorkspace.shared.frontmostApplication?.bundleIdentifier else {
+            return nil
+        }
+        return PinnedDestinationEnterRuleStore.rule(
+            forBundleIdentifier: bundleIdentifier, rules: PinnedDestinationEnterRulesManager.shared.rules)
     }
 
     private func runCustomCommand(command: String, commandText: String, finishAndSendKey: FinishAndSendKey) async {
@@ -202,7 +233,12 @@ final class TranscriptionDelivery {
         String(format: "%.3f", duration)
     }
 
-    private func paste(_ text: String, sendKey: FinishAndSendKey, actions: Actions) async -> SessionMetricRecorder.TargetApp? {
+    private func paste(
+        _ text: String, sendKey requestedSendKey: FinishAndSendKey, explicitSendKey: Bool, actions: Actions
+    ) async -> SessionMetricRecorder.TargetApp? {
+        // Fork: captured before the panel is dismissed; see `deliverCustomCommand`.
+        let rule = explicitSendKey ? nil : frontmostRule()
+        var sendKey = requestedSendKey
         actions.setState(.idle)
         SoundManager.shared.playStopSound()
         await actions.dismiss()
@@ -210,8 +246,19 @@ final class TranscriptionDelivery {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
 
         let textToPaste = deliverableText(from: text)
-        let appendSpace = UserDefaults.standard.bool(forKey: "AppendTrailingSpace")
-        let pastedText = textToPaste + (appendSpace ? " " : "")
+        let pastedText: String
+        if let rule {
+            pastedText = PinnedDestinationEnterRuleStore.deliveredText(
+                textToPaste, appendReturn: rule.appendReturn, appendSpace: rule.appendSpace)
+            sendKey = rule.appendReturn ? .enter : .none
+            if rule.sendInsertPrefix {
+                CursorPaster.performInsertModePrefix()
+                try? await Task.sleep(nanoseconds: UInt64(Self.insertModeSettleDelaySeconds * 1_000_000_000))
+            }
+        } else {
+            let appendSpace = UserDefaults.standard.bool(forKey: "AppendTrailingSpace")
+            pastedText = textToPaste + (appendSpace ? " " : "")
+        }
 
         // Read once, right before pasting: the app in front is the one receiving the text.
         let targetApp = Self.frontmostTargetApp()
