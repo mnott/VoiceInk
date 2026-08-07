@@ -130,7 +130,12 @@ final class TranscriptionDelivery {
         }
 
         let commandText = deliverableText(from: text)
-        let finishAndSendKey: FinishAndSendKey = item.sendAfterPaste ? FinishAndSendSettings.selectedKey : .none
+        // Fork: a custom command delivers text like a paste, so it honors the mode's auto-send
+        // key and the global "Auto Enter" fallback too. Sent only after the command succeeds.
+        var finishAndSendKey: FinishAndSendKey = item.sendAfterPaste ? FinishAndSendSettings.selectedKey : item.output.autoSendKey
+        if finishAndSendKey == .none, UserDefaults.standard.bool(forKey: "AutoEnterAfterTranscription") {
+            finishAndSendKey = .enter
+        }
         SoundManager.shared.playStopSound()
         await actions.dismiss()
 
