@@ -150,6 +150,8 @@ struct SettingsView: View {
 
             }
 
+            PinnedDestinationSettingsSection()
+
             SettingsSection("Pasting") {
                 SettingsPicker(
                     selection: $finishAndSendKey,

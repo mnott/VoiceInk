@@ -9,6 +9,7 @@ enum ShortcutAction: Hashable, Sendable {
     case cancelRecorder
     case openQuickHistory
     case quickAddToDictionary
+    case pinDestination
     case mode(UUID)
     case recorderPanelEscape
     case recorderPanelReturn
@@ -45,6 +46,8 @@ enum ShortcutAction: Hashable, Sendable {
             return "openHistoryWindow"
         case .quickAddToDictionary:
             return "quickAddToDictionary"
+        case .pinDestination:
+            return "pinDestination"
         case .mode(let id):
             return "mode_\(id.uuidString)"
         case .recorderPanelEscape:
@@ -74,6 +77,8 @@ enum ShortcutAction: Hashable, Sendable {
             return String(localized: "Open Quick History")
         case .quickAddToDictionary:
             return String(localized: "Quick Add to Dictionary")
+        case .pinDestination:
+            return String(localized: "Pin Destination")
         case .mode(let id):
             if let config = ModeManager.shared.getConfiguration(with: id) {
                 return String(format: String(localized: "%@ Mode"), config.name)
@@ -99,6 +104,7 @@ enum ShortcutAction: Hashable, Sendable {
         .retryLastTranscription,
         .openQuickHistory,
         .quickAddToDictionary,
+        .pinDestination,
     ]
 
     static let recorderPanelStoredActions: [Self] = [

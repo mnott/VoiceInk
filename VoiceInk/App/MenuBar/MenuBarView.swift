@@ -16,6 +16,7 @@ struct MenuBarView: View {
     @ObservedObject private var modeManager = ModeManager.shared
     @ObservedObject var audioDeviceManager = AudioDeviceManager.shared
     @AppStorage(OnboardingSettings.completedV2Key) private var hasCompletedOnboardingV2 = false
+    @ObservedObject private var pinnedDestinationManager = PinnedDestinationManager.shared
 
     var body: some View {
         VStack {
@@ -45,6 +46,19 @@ struct MenuBarView: View {
         Group {
             Button("Toggle Recorder") {
                 recorderUIManager.handleToggleRecorderPanelNotification()
+            }
+
+            if let pinned = pinnedDestinationManager.pinned {
+                Divider()
+
+                // `displayLabel`, not `appName`: with several iTerm2 panes open, the app
+                // name alone can't tell the user which one is pinned.
+                Text(String(format: String(localized: "Pinned: %@"), pinned.displayLabel))
+                    .foregroundColor(.secondary)
+
+                Button("Unpin") {
+                    pinnedDestinationManager.unpin(notify: true)
+                }
             }
 
             Divider()
