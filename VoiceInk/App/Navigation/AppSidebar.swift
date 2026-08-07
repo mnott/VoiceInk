@@ -41,10 +41,10 @@ struct AppSidebar: View {
 
             navigation
 
-            #if LOCAL_BUILD
+            if LocalBuildBadge.shouldShow {
                 LocalBuildBadge()
                     .padding(.bottom, 12)
-            #endif
+            }
         }
         .frame(width: SidebarLayout.width)
         .frame(maxHeight: .infinity)
@@ -162,26 +162,36 @@ struct AppSidebar: View {
 
 // MARK: - Background
 
-#if LOCAL_BUILD
-    /// Marks self-built copies so they are never mistaken for an official release.
-    private struct LocalBuildBadge: View {
-        private var version: String {
-            Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
-        }
-
-        var body: some View {
-            Text("LOCAL \(version)")
-                .font(.system(size: 10, weight: .heavy))
-                .foregroundColor(.white)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(Color.orange.opacity(0.85))
-                )
-        }
+/// Marks copies running in local mode so they are never mistaken for an official release.
+///
+/// Compiled unconditionally rather than behind `#if LOCAL_BUILD`, because local mode is no longer
+/// purely a compile-time property: a build renamed to `VoiceInk-local.app` enters it at launch
+/// (see `LicenseViewModel.isLocalModeByBundleName`).
+private struct LocalBuildBadge: View {
+    static var shouldShow: Bool {
+        #if LOCAL_BUILD
+            return true
+        #else
+            return LicenseViewModel.isLocalModeByBundleName
+        #endif
     }
-#endif
+
+    private var version: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+    }
+
+    var body: some View {
+        Text("LOCAL \(version)")
+            .font(.system(size: 10, weight: .heavy))
+            .foregroundColor(.white)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(Color.orange.opacity(0.85))
+            )
+    }
+}
 
 private struct SidebarBackground: View {
     private var shape: UnevenRoundedRectangle {

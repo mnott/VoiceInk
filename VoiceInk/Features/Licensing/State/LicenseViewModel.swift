@@ -77,8 +77,28 @@ final class LicenseViewModel: ObservableObject {
             isPersistentStateAvailable = true
             licenseState = .licensed
         #else
-            loadPersistentState()
+            if Self.isLocalModeByBundleName {
+                isPersistentStateAvailable = true
+                licenseState = .licensed
+            } else {
+                loadPersistentState()
+            }
         #endif
+    }
+
+    /// Bundle name that puts a build into local mode without recompiling it: rename the app to
+    /// `VoiceInk-local.app` and it behaves exactly as a `LOCAL_BUILD` does for licensing.
+    ///
+    /// Deliberate and documented in the README, not an oversight: it lets the fork's owner move
+    /// one signed build between their own machines without rebuilding. Renaming a file is not a
+    /// technical barrier, so any published build containing this can be put into local mode by
+    /// anyone who downloads it.
+    private static let localModeBundleName = "VoiceInk-local"
+
+    /// Whether the running app has been renamed into local mode. Reads the bundle's own name on
+    /// disk rather than `CFBundleName`, since renaming the .app in Finder changes the former only.
+    static var isLocalModeByBundleName: Bool {
+        Bundle.main.bundleURL.deletingPathExtension().lastPathComponent == localModeBundleName
     }
 
     deinit {
@@ -149,7 +169,8 @@ final class LicenseViewModel: ObservableObject {
         #if LOCAL_BUILD
             true
         #else
-            isPersistentStateAvailable && storedLicenseKey != nil && licenseState == .licensed
+            Self.isLocalModeByBundleName
+                || (isPersistentStateAvailable && storedLicenseKey != nil && licenseState == .licensed)
         #endif
     }
 
@@ -462,6 +483,10 @@ final class LicenseViewModel: ObservableObject {
         #if LOCAL_BUILD
             return .licensed
         #endif
+
+        if Self.isLocalModeByBundleName {
+            return .licensed
+        }
 
         if storedLicenseKey != nil,
             activationId != nil || !requiresActivation
