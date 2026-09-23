@@ -49,6 +49,10 @@ struct HistoryTranscriptDetail: View {
     @State private var didCopyOriginal = false
     @State private var isShowingModes = false
     @State private var isShowingPrompts = false
+    @State private var isIdentifyingSpeakers = false
+    @State private var unnamedSpeakerIDs: [String] = []
+    @State private var showIdentifySpeakersSheet = false
+    @ObservedObject private var speakerLibrary = SpeakerLibraryStore.shared
 
     private var state: HistoryEntryState { transcription.historyEntryState }
     private var audioURL: URL? { transcription.availableHistoryAudioURL }
@@ -467,6 +471,60 @@ struct HistoryTranscriptDetail: View {
     // MARK: - Step Actions
 
     private func transcribeChip(title: LocalizedStringKey) -> some View {
+        HStack(spacing: 6) {
+            retranscribeChip(title: title)
+            if transcription.isMeetingRecording, audioURL != nil {
+                JournalChip(
+                    "Identify Speakers",
+                    systemImage: "person.wave.2",
+                    isLoading: isIdentifyingSpeakers
+                ) {
+                    identifySpeakers()
+                }
+                .disabled(actions.isWorking || isIdentifyingSpeakers)
+                .help("Identify Speakers")
+            }
+        }
+        .sheet(isPresented: $showIdentifySpeakersSheet) {
+            IdentifySpeakersSheet(unnamedIDs: unnamedSpeakerIDs, library: speakerLibrary)
+        }
+    }
+
+    /// Fork: (a) re-diarizes the record's system channel and extracts/matches fingerprints for any
+    /// voice that isn't identified yet, (b) auto-names/merges voices the library already
+    /// recognises, then (c) shows `IdentifySpeakersSheet` for whatever is left unnamed.
+    private func identifySpeakers() {
+        guard transcription.isMeetingRecording, let url = audioURL else { return }
+        let existingTurns = transcription.meetingTurns ?? []
+
+        isIdentifyingSpeakers = true
+        let meetingID = transcription.id
+        Task {
+            let systemChannel = (try? MeetingRecordingWriter.readChannels(from: url))?.system ?? []
+            let library = speakerLibrary
+            let updatedTurns = await MeetingSpeakerIdentifier.rediarizeAndAssignSpeakers(
+                turns: existingTurns, systemChannel: systemChannel, meetingID: meetingID, library: library)
+
+            await MainActor.run {
+                transcription.meetingTurns = updatedTurns
+                transcription.text = MeetingSpeakerTranscriptRenderer.render(updatedTurns) { library.name(for: $0) }
+                try? modelContext.save()
+
+                let unnamed = Set(updatedTurns.compactMap(\.speakerID)).filter { library.name(for: $0) == nil }
+                isIdentifyingSpeakers = false
+                if unnamed.isEmpty {
+                    NotificationManager.shared.showNotification(
+                        title: String(localized: "No new voices to identify"), type: .success, duration: 1.5)
+                } else {
+                    unnamedSpeakerIDs = unnamed.sorted()
+                    showIdentifySpeakersSheet = true
+                }
+                onTranscriptionUpdated(transcription)
+            }
+        }
+    }
+
+    private func retranscribeChip(title: LocalizedStringKey) -> some View {
         JournalChip(
             actions.work == .retranscribing ? "Transcribing…" : title,
             systemImage: "arrow.clockwise",

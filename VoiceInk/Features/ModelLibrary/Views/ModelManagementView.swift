@@ -147,6 +147,7 @@ struct ModelManagementView: View {
                         // Fork: Meeting Capture speaker-identification model.
                         if selectedScope == nil || selectedScope == .local {
                             MeetingDiarizationModelCardView(manager: MeetingDiarizationModelManager.shared)
+                            MeetingSpeakerEmbeddingModelCardView(manager: MeetingSpeakerEmbeddingModelManager.shared)
                         }
                     }
                     .padding(.horizontal, ModelCatalogLayout.horizontalInset)

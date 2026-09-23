@@ -27,6 +27,13 @@ struct AudioSetupView: View {
                 CustomSoundSettingsView()
             }
 
+            SettingsSection(
+                "Speakers",
+                footer: "Voices identified in Meeting Capture recordings via \"Identify Speakers\". Local only."
+            ) {
+                SpeakerLibrarySettingsView()
+            }
+
             SettingsSection("Recording Behavior") {
                 Toggle("Mute Audio While Recording", isOn: $mediaController.isSystemMuteEnabled)
                     .searchAnchor(.muteAudioWhileRecording)
