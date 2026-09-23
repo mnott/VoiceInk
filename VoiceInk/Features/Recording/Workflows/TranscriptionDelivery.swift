@@ -14,6 +14,7 @@ final class TranscriptionDelivery {
         let responseError: String?
         let isAssistantFollowUp: Bool
         let sendAfterPaste: Bool
+        let playsFeedbackSound: Bool
     }
 
     struct Actions {
@@ -61,11 +62,18 @@ final class TranscriptionDelivery {
             {
                 sendKey = .enter
             }
-            return await paste(text, sendKey: sendKey, explicitSendKey: request.sendAfterPaste, actions: actions)
+            return await paste(text, sendKey: sendKey, explicitSendKey: request.sendAfterPaste, playsFeedbackSound: request.playsFeedbackSound, actions: actions)
         } else {
             await actions.dismiss()
             return nil
         }
+    }
+
+    /// Every delivery path funnels its stop sound through here so meeting-capture
+    /// deliveries (`Request.playsFeedbackSound == false`) stay silent everywhere.
+    private func playFeedbackSound(_ enabled: Bool) {
+        guard enabled else { return }
+        SoundManager.shared.playStopSound()
     }
 
     /// Routes delivery to the pinned destination instead of `CursorPaster`, which
@@ -73,20 +81,20 @@ final class TranscriptionDelivery {
     /// the pin exists precisely so the user can look elsewhere while dictating.
     private func deliverToPinnedDestination(_ item: Request, actions: Actions) async {
         guard let text = item.text else {
-            SoundManager.shared.playStopSound()
+            playFeedbackSound(item.playsFeedbackSound)
             await actions.dismiss()
             return
         }
 
         let textToDeliver = deliverableText(from: text)
-        SoundManager.shared.playStopSound()
+        playFeedbackSound(item.playsFeedbackSound)
         await actions.dismiss()
 
-        await PinnedDestinationManager.shared.deliver(text: textToDeliver)
+        await PinnedDestinationManager.shared.deliver(text: textToDeliver, playSound: item.playsFeedbackSound)
     }
 
     private func deliverFollowUp(_ item: Request, actions: Actions) async {
-        SoundManager.shared.playStopSound()
+        playFeedbackSound(item.playsFeedbackSound)
 
         guard let text = item.text?.trimmingCharacters(in: .whitespacesAndNewlines),
             !text.isEmpty
@@ -99,7 +107,7 @@ final class TranscriptionDelivery {
     }
 
     private func deliverResponse(_ item: Request, actions: Actions) async {
-        SoundManager.shared.playStopSound()
+        playFeedbackSound(item.playsFeedbackSound)
 
         if let responseError = item.responseError {
             await actions.failResponse(String(format: String(localized: "Enhancement failed: %@"), responseError))
@@ -115,7 +123,7 @@ final class TranscriptionDelivery {
     private func deliverCustomCommand(_ item: Request, actions: Actions) async -> SessionMetricRecorder.TargetApp? {
         guard let text = item.text else {
             notifyCustomCommandFailure(CustomCommandDeliveryError.noTextToDeliver)
-            SoundManager.shared.playStopSound()
+            playFeedbackSound(item.playsFeedbackSound)
             await actions.dismiss()
             return nil
         }
@@ -124,7 +132,7 @@ final class TranscriptionDelivery {
             let command = customCommand.trimmedCommand
         else {
             notifyCustomCommandFailure(CustomCommandDeliveryError.commandNotConfigured)
-            SoundManager.shared.playStopSound()
+            playFeedbackSound(item.playsFeedbackSound)
             await actions.dismiss()
             return nil
         }
@@ -149,7 +157,7 @@ final class TranscriptionDelivery {
         } else {
             commandText = rawCommandText
         }
-        SoundManager.shared.playStopSound()
+        playFeedbackSound(item.playsFeedbackSound)
         await actions.dismiss()
 
         if sendInsertPrefix {
@@ -234,13 +242,14 @@ final class TranscriptionDelivery {
     }
 
     private func paste(
-        _ text: String, sendKey requestedSendKey: FinishAndSendKey, explicitSendKey: Bool, actions: Actions
+        _ text: String, sendKey requestedSendKey: FinishAndSendKey, explicitSendKey: Bool, playsFeedbackSound: Bool,
+        actions: Actions
     ) async -> SessionMetricRecorder.TargetApp? {
         // Fork: captured before the panel is dismissed; see `deliverCustomCommand`.
         let rule = explicitSendKey ? nil : frontmostRule()
         var sendKey = requestedSendKey
         actions.setState(.idle)
-        SoundManager.shared.playStopSound()
+        playFeedbackSound(playsFeedbackSound)
         await actions.dismiss()
 
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }

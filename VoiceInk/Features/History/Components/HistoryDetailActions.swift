@@ -58,11 +58,15 @@ final class HistoryDetailActions: ObservableObject {
 
         Task {
             do {
-                let result = try await service.retranscribeAudio(
-                    from: audioURL,
-                    using: configuration.model,
-                    mode: mode
-                )
+                let result =
+                    transcription.isMeetingRecording
+                    ? try await service.retranscribeMeetingAudio(
+                        from: audioURL, using: configuration.model)
+                    : try await service.retranscribeAudio(
+                        from: audioURL,
+                        using: configuration.model,
+                        mode: mode
+                    )
                 work = nil
                 if let failure = result.enhancementFailure {
                     NotificationManager.shared.showNotification(

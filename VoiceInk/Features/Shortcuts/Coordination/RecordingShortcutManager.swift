@@ -279,6 +279,10 @@ class RecordingShortcutManager: ObservableObject {
             DictionaryQuickAddManager.shared.toggle(modelContainer: engine.modelContext.container)
         case .pinDestination:
             await PinnedDestinationManager.shared.toggle()
+        case .meetingCapture:
+            engine.toggleMeetingCapture()
+        case .meetingChunk:
+            engine.sendMeetingChunk()
         default:
             break
         }

@@ -220,7 +220,7 @@ class CursorPaster {
     ) async -> PasteResult {
         switch method {
         case .appleScript:
-            return pasteUsingAppleScript(sessionID: sessionID) ? .commandPosted : .commandNotPosted
+            return await pasteUsingAppleScript(sessionID: sessionID) ? .commandPosted : .commandNotPosted
         case .standard:
             return await pasteFromClipboard(sessionID: sessionID)
         case .remoteTyping:
@@ -394,18 +394,22 @@ class CursorPaster {
     }
 
     @MainActor
-    private static func pasteUsingAppleScript(sessionID: String) -> Bool {
+    private static func pasteUsingAppleScript(sessionID: String) async -> Bool {
         guard let script = layoutSwitchesToQWERTYOnCommand ? pasteScriptKeyCode : pasteScriptKeystroke else {
             logger.error("AppleScript paste script is unavailable id=\(sessionID, privacy: .public)")
             return false
         }
 
-        var error: NSDictionary?
-        script.executeAndReturnError(&error)
-        if let error {
-            logger.error("AppleScript paste failed id=\(sessionID, privacy: .public): \(String(describing: error), privacy: .public)")
+        // Serialized with every other NSAppleScript execution (pinned-destination delivery):
+        // NSAppleScript is not thread-safe - see `AppleScriptSerialExecutor`.
+        return await AppleScriptSerialExecutor.run {
+            var error: NSDictionary?
+            script.executeAndReturnError(&error)
+            if let error {
+                logger.error("AppleScript paste failed id=\(sessionID, privacy: .public): \(String(describing: error), privacy: .public)")
+            }
+            return error == nil
         }
-        return error == nil
     }
 
     // MARK: - CGEvent paste

@@ -45,6 +45,14 @@ class TranscriptionPipeline {
     ///   - transcriptionConfiguration: Mode-resolved transcription engine settings for this phase.
     ///   - session: An active streaming session if one was prepared, otherwise nil.
     ///   - vocabularyPreparation: Saved vocabulary plus any screen names ready by transcription completion.
+    ///   - pretranscribedText: When set, skips transcribing `audioURL` and runs the rest of the
+    ///     pipeline (filter, format, word replacement, enhancement, delivery, History save) on
+    ///     this text instead - used by meeting capture, which transcribes its mic and system
+    ///     tracks separately and hands in their already-combined text.
+    ///   - saveToHistory: When false, `transcription` is filtered/formatted/enhanced/delivered
+    ///     exactly as usual but never saved or posted as a History event - used by meeting-chunk
+    ///     deliveries, which are paste-only; the meeting's one History record is created
+    ///     separately once, at Toggle Meeting Capture stop.
     ///   - onStateChange: Called when the pipeline moves to a new recording state (e.g. `.enhancing`).
     ///   - shouldCancel: Returns true if the user requested cancellation.
     ///   - onCancel: Called when cancellation is detected to cancel active session state.
@@ -55,6 +63,7 @@ class TranscriptionPipeline {
         transcriptionConfiguration: TranscriptionRuntimeConfiguration,
         formattingConfiguration resolveFormattingConfiguration: @escaping () -> TranscriptionFormattingConfiguration,
         session: TranscriptionSession?,
+        pretranscribedText: String? = nil,
         triggerWordModeSelection: @escaping (String) -> String? = { _ in nil },
         enhancementConfiguration: @escaping () -> EnhancementRuntimeConfiguration?,
         vocabularyPreparation: RecordingVocabularyPreparation,
@@ -66,7 +75,9 @@ class TranscriptionPipeline {
         shouldCancel: () -> Bool,
         onCancel: @escaping () async -> Void,
         onDismiss: @escaping () async -> Void,
-        assistant: AssistantHooks = .inactive
+        assistant: AssistantHooks = .inactive,
+        playsFeedbackSound: Bool = true,
+        saveToHistory: Bool = true
     ) async {
         defer {
             cancelContextCapture()
@@ -96,6 +107,7 @@ class TranscriptionPipeline {
             )
             SessionMetricRecorder.recordOutcome(of: transcription, in: modelContext)
 
+            guard saveToHistory else { return }
             do {
                 try modelContext.save()
                 DashboardStatsCache.statsDidChange()
@@ -113,7 +125,9 @@ class TranscriptionPipeline {
             let transcriptionVocabulary = vocabularyPreparation.current
             let transcriptionStart = Date()
             var text: String
-            if let session {
+            if let pretranscribedText {
+                text = pretranscribedText
+            } else if let session {
                 text = try await session.transcribe(audioURL: audioURL, vocabulary: transcriptionVocabulary)
             } else {
                 text = try await serviceRegistry.transcribe(
@@ -274,7 +288,8 @@ class TranscriptionPipeline {
                     NotificationManager.shared.showNotification(
                         title: errorDescription,
                         type: .error,
-                        duration: 5.0
+                        duration: 5.0,
+                        playSound: playsFeedbackSound
                     )
                 }
             }
@@ -285,6 +300,7 @@ class TranscriptionPipeline {
         }
 
         func saveTranscriptionAndPostCompletion(targetApp: SessionMetricRecorder.TargetApp?) {
+            guard saveToHistory else { return }
             var didInsertSessionMetric = false
 
             if transcription.transcriptionStatus == TranscriptionStatus.completed.rawValue {
@@ -327,7 +343,8 @@ class TranscriptionPipeline {
                 responseConfig: responseConfig,
                 responseError: responseError,
                 isAssistantFollowUp: assistant.isFollowUp,
-                sendAfterPaste: sendAfterPaste
+                sendAfterPaste: sendAfterPaste,
+                playsFeedbackSound: playsFeedbackSound
             ),
             actions: TranscriptionDelivery.Actions(
                 setState: onStateChange,

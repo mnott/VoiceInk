@@ -22,6 +22,7 @@ final class NotificationManager {
         title: String,
         type: AppNotificationView.NotificationType,
         duration: TimeInterval = 3.0,
+        playSound: Bool = true,
         onTap: (() -> Void)? = nil,
         actionButton: (label: String, action: () -> Void)? = nil
     ) -> UUID {
@@ -35,7 +36,7 @@ final class NotificationManager {
         )
         let countdown = NotificationCountdown(duration: duration, deadline: Date().addingTimeInterval(duration))
 
-        if type == .error {
+        if type == .error, playSound {
             SoundManager.shared.playEscSound()
         }
 
