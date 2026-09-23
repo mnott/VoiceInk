@@ -197,6 +197,12 @@ class RecordingShortcutManager: ObservableObject {
             standaloneModifierActions: standaloneModifierActions,
             onShortcutDown: { [weak self] action, eventTime in
                 guard let self else { return }
+                // Recorded on keyDown (not keyUp, where `.meetingChunk`/`.meetingCapture` dispatch)
+                // so `MeetingChunkDeliveryGuard` can exclude this keystroke from counting as the
+                // user typing elsewhere - see its `hotkeyEchoWindowSeconds`.
+                if action == .meetingChunk || action == .meetingCapture {
+                    self.engine.noteMeetingHotkeyPressed()
+                }
                 guard let mode = self.recordingMode(for: action) else { return }
                 await self.shortcutModeHandler.handleShortcutDown(
                     action: action,
