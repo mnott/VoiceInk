@@ -13,6 +13,11 @@ enum ShortcutStore {
         }
     }
 
+    /// Fork compatibility: upstream stores one binding per action, so this is zero or one element.
+    static func shortcuts(for action: ShortcutAction) -> [Shortcut] {
+        shortcut(for: action).map { [$0] } ?? []
+    }
+
     static func shortcut(for action: ShortcutAction) -> Shortcut? {
         guard action.isStored else {
             return nil
