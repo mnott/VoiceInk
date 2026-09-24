@@ -63,9 +63,12 @@ final class AudioCleanupManager {
         do {
             return try { () throws -> (Int, Int64, [Transcription]) in
                 // Create a predicate to find transcriptions with audio files older than the cutoff date
+                // Recently Deleted records are excluded - their audio is kept for
+                // `TranscriptionTrashService.retentionDays` regardless of this disk-space setting.
                 let descriptor = FetchDescriptor<Transcription>(
                     predicate: #Predicate<Transcription> { transcription in
                         transcription.timestamp < cutoffDate && transcription.audioFileURL != nil
+                            && transcription.deletedAt == nil
                     }
                 )
 
@@ -116,9 +119,12 @@ final class AudioCleanupManager {
         do {
             try { () throws -> Void in
                 // Create a predicate to find transcriptions with audio files older than the cutoff date
+                // Recently Deleted records are excluded - their audio is kept for
+                // `TranscriptionTrashService.retentionDays` regardless of this disk-space setting.
                 let descriptor = FetchDescriptor<Transcription>(
                     predicate: #Predicate<Transcription> { transcription in
                         transcription.timestamp < cutoffDate && transcription.audioFileURL != nil
+                            && transcription.deletedAt == nil
                     }
                 )
 

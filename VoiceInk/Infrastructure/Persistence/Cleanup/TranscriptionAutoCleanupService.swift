@@ -25,6 +25,11 @@ final class TranscriptionAutoCleanupService {
             object: nil
         )
 
+        Task { [weak self] in
+            guard let self = self else { return }
+            await self.purgeExpiredTrash(modelContext: modelContext)
+        }
+
         if UserDefaults.standard.bool(forKey: CleanupSettingsKeys.isTranscriptionCleanupEnabled) {
             let modelContainer = modelContext.container
             Task { [weak self] in
@@ -42,6 +47,13 @@ final class TranscriptionAutoCleanupService {
     }
 
     @objc private func handleTranscriptionCompleted(_ notification: Notification) {
+        if let modelContext = self.modelContext {
+            Task { [weak self] in
+                guard let self = self else { return }
+                await self.purgeExpiredTrash(modelContext: modelContext)
+            }
+        }
+
         let isEnabled = UserDefaults.standard.bool(forKey: CleanupSettingsKeys.isTranscriptionCleanupEnabled)
         guard isEnabled else { return }
 
@@ -64,17 +76,9 @@ final class TranscriptionAutoCleanupService {
             return
         }
 
-        if let urlString = transcription.audioFileURL,
-            let url = URL(string: urlString)
-        {
-            do {
-                try FileManager.default.removeItem(at: url)
-            } catch {
-                logger.error("Failed to delete audio file: \(error, privacy: .public)")
-            }
-        }
-
-        modelContext.delete(transcription)
+        // Retention "Immediately" still goes through Recently Deleted, not a hard delete - see
+        // TranscriptionTrashService.
+        TranscriptionTrashService.softDelete(transcription)
 
         do {
             try modelContext.save()
@@ -82,6 +86,12 @@ final class TranscriptionAutoCleanupService {
         } catch {
             logger.error("Failed to save after transcription deletion: \(error, privacy: .public)")
         }
+    }
+
+    private func purgeExpiredTrash(modelContext: ModelContext) async {
+        let modelContainer = await MainActor.run { modelContext.container }
+        let backgroundContext = ModelContext(modelContainer)
+        TranscriptionTrashService.purgeExpired(modelContext: backgroundContext)
     }
 
     private func sweepOldTranscriptions(worker: TranscriptionCleanupWorker) async {
@@ -135,19 +145,14 @@ private actor TranscriptionCleanupWorker {
     func sweepOldTranscriptions(before cutoffDate: Date) throws -> Int {
         let descriptor = FetchDescriptor<Transcription>(
             predicate: #Predicate<Transcription> { transcription in
-                transcription.timestamp < cutoffDate
+                transcription.timestamp < cutoffDate && transcription.deletedAt == nil
             }
         )
         let transcriptions = try modelContext.fetch(descriptor)
 
+        // Fork: Recently Deleted keeps the entry (and its audio) for 30 days instead of erasing it.
         for transcription in transcriptions {
-            if let urlString = transcription.audioFileURL,
-                let url = URL(string: urlString),
-                FileManager.default.fileExists(atPath: url.path)
-            {
-                try? FileManager.default.removeItem(at: url)
-            }
-            modelContext.delete(transcription)
+            TranscriptionTrashService.softDelete(transcription)
         }
 
         if !transcriptions.isEmpty {
@@ -177,6 +182,8 @@ private actor TranscriptionCleanupWorker {
 
         var deletedCount = 0
         for fileURL in filesInDirectory where !referencedFiles.contains(fileURL.lastPathComponent) {
+            // Recently Deleted's own subfolder is not an orphan - see TranscriptionTrashService.purgeExpired.
+            if fileURL.lastPathComponent == TranscriptionTrashService.trashDirectoryName { continue }
             do {
                 try FileManager.default.removeItem(at: fileURL)
                 deletedCount += 1

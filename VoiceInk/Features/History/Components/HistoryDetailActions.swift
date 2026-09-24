@@ -59,7 +59,7 @@ final class HistoryDetailActions: ObservableObject {
         Task {
             do {
                 let result =
-                    transcription.isMeetingRecording
+                    MeetingAudioDetector.isMeetingLayout(url: audioURL)
                     ? try await service.retranscribeMeetingAudio(
                         from: audioURL, using: configuration.model, previousTurns: transcription.meetingTurns)
                     : try await service.retranscribeAudio(

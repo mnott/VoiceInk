@@ -500,10 +500,11 @@ struct HistoryTranscriptDetail: View {
         isIdentifyingSpeakers = true
         let meetingID = transcription.id
         Task {
-            let systemChannel = (try? MeetingRecordingWriter.readChannels(from: url))?.system ?? []
+            let channels = (try? MeetingRecordingWriter.readChannels(from: url)) ?? (mic: [], system: [])
             let library = speakerLibrary
             let updatedTurns = await MeetingSpeakerIdentifier.rediarizeAndAssignSpeakers(
-                turns: existingTurns, systemChannel: systemChannel, meetingID: meetingID, library: library)
+                turns: existingTurns, systemChannel: channels.system, micChannel: channels.mic,
+                meetingID: meetingID, library: library)
 
             await MainActor.run {
                 transcription.meetingTurns = updatedTurns
