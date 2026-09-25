@@ -43,6 +43,28 @@ class AudioTranscriptionService: ObservableObject {
         self.serviceRegistry = serviceRegistry
     }
 
+    /// The language/prompt context both re-transcription paths share, built from the same source
+    /// dictation uses (`ModeRuntimeResolver.transcriptionConfiguration`): the active mode's
+    /// `selectedLanguage`, validated for the model. The meeting path used to read
+    /// `TranscriptionRequestContext.currentDefaults` instead - the raw `UserDefaults
+    /// "SelectedLanguage"` string with an `"auto"` fallback - so a fixed-language meeting
+    /// re-transcribed with autodetect, its short noisy head coming out in random languages.
+    static func retranscriptionRequestContext(
+        for model: any TranscriptionModel, mode: ModeConfig?, vocabulary: RecordingVocabulary? = nil
+    ) -> TranscriptionRequestContext {
+        let language = TranscriptionLanguageSupport.validLanguageOrFallback(
+            mode?.selectedLanguage,
+            for: model,
+            realtimeEnabled: mode?.isRealtimeTranscriptionEnabled
+        )
+        return TranscriptionRequestContext(
+            language: language,
+            prompt: model.provider == .whisper ? WhisperPrompt.resolvedPrompt(for: language) : nil,
+            vocabulary: vocabulary,
+            zoomTextPolishingEnabled: mode?.zoomTextPolishingEnabled ?? false
+        )
+    }
+
     /// Re-transcribes a meeting's continuous stereo recording using the same two-channel,
     /// speaker-labelled treatment as when the meeting's History record was first created
     /// (`MeetingRecordingTranscriber`), instead of downmixing it like a normal recording. AI
@@ -57,7 +79,9 @@ class AudioTranscriptionService: ObservableObject {
 
         await MainActor.run { isTranscribing = true }
 
-        let requestContext = TranscriptionRequestContext.currentDefaults.scoped(to: model)
+        let requestContext = Self.retranscriptionRequestContext(
+            for: model, mode: ModeManager.shared.currentEffectiveConfiguration,
+            vocabulary: CustomVocabularyService.shared.loadSavedVocabulary(from: modelContext))
         var turns = await MeetingRecordingTranscriber.transcribe(
             stereoURL: url,
             model: model,

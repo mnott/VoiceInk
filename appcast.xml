@@ -3,23 +3,20 @@
     <channel>
         <title>VoiceInk</title>
         <item>
-            <title>2.2.0</title>
-            <pubDate>Thu, 24 Sep 2026 15:14:12 +0200</pubDate>
+            <title>2.2.1</title>
+            <pubDate>Fri, 25 Sep 2026 10:27:22 +0200</pubDate>
             <sparkle:version>212</sparkle:version>
-            <sparkle:shortVersionString>2.2.0</sparkle:shortVersionString>
+            <sparkle:shortVersionString>2.2.1</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.4</sparkle:minimumSystemVersion>
-            <description><![CDATA[<h3>What's New in VoiceInk 2.2.0</h3>
-<p>Meeting Capture: record a meeting with both your microphone and the meeting's audio, and get a speaker-labelled transcript while it runs — plus a safer History.</p>
+            <description><![CDATA[<h3>What's New in VoiceInk 2.2.1</h3>
+<p>Fixes for imported meeting recordings: correct audio decoding, visible errors, and your language choice respected.</p>
 <ul>
-  <li>🎙️ <strong>Meeting Capture with automated speaker identification</strong> — Captures your microphone and the meeting's system audio as two channels, diarizes the remote participants live, and delivers labelled transcript chunks to your pinned destination while the meeting runs. Stop the capture and a complete speaker-labelled meeting note lands in History with the meeting's start time.</li>
-  <li>🧑‍💼 <strong>Speaker library</strong> — Voices get stable ids and names (Audio → Speakers). Label a voice once and every later meeting shows the name instead of an anonymous speaker id. "Identify Speakers" on a History entry re-diarizes an existing note, and "Name Speaker" during a capture registers whoever is talking. In-person mode diarizes everyone sharing your Mac's microphone.</li>
-  <li>🔇 <strong>Silence calibration for noisy places</strong> — A train or a busy office can sit above the voice detector's silence threshold, so your pauses never register and nothing gets sent. "Calibrate Silence" (menu bar → Meeting, or its own shortcut) measures the next two seconds of ambience and pins it as the session's noise floor; pauses split correctly from then on. A length-capped chunk always sends something instead of silently deferring forever.</li>
-  <li>📋 <strong>Meeting menu in the menu bar</strong> — Meeting Capture, Send Meeting Chunk, Calibrate Silence and Name Speaker are all in the menu bar with their shortcuts shown next to them, so the hotkeys are one glance away.</li>
-  <li>🗑️ <strong>Recently Deleted for History</strong> — Deleted transcriptions (and their audio) are kept for 30 days and can be restored. Delete-key and multi-select (shift-click, cmd-click, cmd-A) work in History, with proper plurals.</li>
-  <li>🛡️ <strong>Sturdier captures</strong> — Echo of the meeting's own audio no longer steals your words into remote-speaker turns; short interjections get their own turns; stopping mid-sentence keeps the speaker label on the final chunk; chunk text is sanitized so a line can never start with / ! # (dictation and chat commands stay safe); and meeting files dropped on the app re-transcribe with Me/Others labelling.</li>
+  <li>🎙️ <strong>Meeting WAVs from other apps decode correctly</strong> — Recordings converted with ffmpeg or written by other tools carry extra RIFF chunks before the audio data; VoiceInk assumed a fixed 44-byte header, which shifted and swapped the channels. The header is now parsed properly, so an imported meeting file transcribes with mic and system channels intact.</li>
+  <li>🔍 <strong>Transcription failures are no longer silent</strong> — If a turn's transcription fails (e.g. the model is missing), the error is logged instead of being swallowed as empty text. An imported file that produces an empty transcript now tells you why.</li>
+  <li>🇩🇪 <strong>Meeting re-transcription honours your language setting</strong> — Re-transcribing a meeting file used the raw language default (autodetect) instead of the language selected in your active mode, so short noisy passages could come out in the wrong language. The meeting path now uses exactly the same validated language as dictation.</li>
 </ul>
 ]]></description>
-            <enclosure url="https://github.com/mnott/VoiceInk/releases/download/v2.2.0/VoiceInk.dmg" length="33196660" type="application/octet-stream" sparkle:edSignature="MVSernQs7Nnz+CLz2+3hRQt0flTpejizFcT/Fg5FowgjhPnllnou5hCaqxXGe9VcYsjwN2nnQddyvKbGICUQCA=="/>
+            <enclosure url="https://github.com/mnott/VoiceInk/releases/download/v2.2.1/VoiceInk.dmg" length="33197414" type="application/octet-stream" sparkle:edSignature="mhbI5EablaVOigFBMhohYQbSj6kPO10yZEQmuA1F8xLJu0lERFucET2EF24XLQWJ0Bqq9keXXvGZYReVMAdiAA=="/>
         </item>
     </channel>
 </rss>
