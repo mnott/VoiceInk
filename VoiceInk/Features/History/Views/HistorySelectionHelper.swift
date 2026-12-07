@@ -58,20 +58,42 @@ enum HistorySelectionHelper {
     }
 
     /// A live (non-deleted), known-duration (> 0) transcription shorter than `maxDuration`, also
-    /// matching `searchText` when it isn't empty - used by "Select Shorter Than" to select every
+    /// matching `searchText` when it isn't empty and `modeFilter` when non-nil (nil = all modes) - used by "Select Shorter Than" to select every
     /// matching entry, not just the ones currently paged into view.
-    static func selectShorterThanPredicate(maxDuration: TimeInterval, searchText: String) -> Predicate<Transcription> {
+    static func selectShorterThanPredicate(
+        maxDuration: TimeInterval, searchText: String, modeFilter: String? = nil
+    ) -> Predicate<Transcription> {
+        let mode: String? = modeFilter
         if searchText.isEmpty {
+            if modeFilter == nil {
+                return #Predicate<Transcription> { transcription in
+                    transcription.deletedAt == nil
+                        && transcription.duration > 0
+                        && transcription.duration < maxDuration
+                }
+            }
             return #Predicate<Transcription> { transcription in
                 transcription.deletedAt == nil
                     && transcription.duration > 0
                     && transcription.duration < maxDuration
+                    && transcription.modeName == mode
             }
         } else {
+            if modeFilter == nil {
+                return #Predicate<Transcription> { transcription in
+                    transcription.deletedAt == nil
+                        && transcription.duration > 0
+                        && transcription.duration < maxDuration
+                        && (transcription.text.localizedStandardContains(searchText)
+                            || (transcription.enhancedText?.localizedStandardContains(searchText) ?? false)
+                            || (transcription.title?.localizedStandardContains(searchText) ?? false))
+                }
+            }
             return #Predicate<Transcription> { transcription in
                 transcription.deletedAt == nil
                     && transcription.duration > 0
                     && transcription.duration < maxDuration
+                    && transcription.modeName == mode
                     && (transcription.text.localizedStandardContains(searchText)
                         || (transcription.enhancedText?.localizedStandardContains(searchText) ?? false)
                         || (transcription.title?.localizedStandardContains(searchText) ?? false))

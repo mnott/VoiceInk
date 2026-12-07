@@ -90,6 +90,7 @@ final class TranscriptionDelivery {
         playFeedbackSound(item.playsFeedbackSound)
         await actions.dismiss()
 
+        guard Self.hasDeliverableText(text) else { return }
         await PinnedDestinationManager.shared.deliver(text: textToDeliver, playSound: item.playsFeedbackSound)
     }
 
@@ -254,7 +255,7 @@ final class TranscriptionDelivery {
         playFeedbackSound(playsFeedbackSound)
         await actions.dismiss()
 
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        guard Self.hasDeliverableText(text) else { return nil }
 
         let textToPaste = deliverableText(from: text)
         let decision = PinnedDestinationEnterRuleStore.deliveryDecision(
@@ -301,6 +302,11 @@ final class TranscriptionDelivery {
 
         let name = app.localizedName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return SessionMetricRecorder.TargetApp(bundleID: bundleID, name: name.isEmpty ? bundleID : name)
+    }
+
+    /// False for empty or whitespace-only text, which must never be pasted or submitted.
+    nonisolated static func hasDeliverableText(_ text: String) -> Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private func deliverableText(from text: String) -> String {

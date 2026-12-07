@@ -154,6 +154,26 @@ struct HistorySelectShorterThanTests {
         #expect(results.map(\.id).contains(entries["fourHundred"]!.id))
     }
 
+    @Test func modeFilterRestrictsTheSelectionToThatMode() throws {
+        let context = try makeContext()
+        let entries = seed(context: context)
+        entries["five"]!.modeName = "Email"
+        entries["twenty"]!.modeName = "Notes"
+        try context.save()
+
+        let predicate = HistorySelectionHelper.selectShorterThanPredicate(
+            maxDuration: 30, searchText: "", modeFilter: "Email")
+        let results = try context.fetch(FetchDescriptor(predicate: predicate))
+
+        #expect(results.map(\.id) == [entries["five"]!.id])
+    }
+
+    @Test func blankTextIsNotDeliverable() {
+        #expect(!TranscriptionDelivery.hasDeliverableText(""))
+        #expect(!TranscriptionDelivery.hasDeliverableText("  \n"))
+        #expect(TranscriptionDelivery.hasDeliverableText("hi"))
+    }
+
     @Test func durationPresetsAreTheFourSpecifiedOptions() {
         let seconds = HistorySelectionHelper.durationPresets.map(\.seconds)
         #expect(seconds == [15, 30, 60, 300])

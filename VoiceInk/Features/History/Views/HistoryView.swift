@@ -718,7 +718,7 @@ struct HistoryView: View {
         do {
             var descriptor = FetchDescriptor<Transcription>(
                 predicate: HistorySelectionHelper.selectShorterThanPredicate(
-                    maxDuration: maxDuration, searchText: searchText)
+                    maxDuration: maxDuration, searchText: searchText, modeFilter: modeFilter)
             )
             descriptor.propertiesToFetch = [\.id]
             selectedTranscriptions = Set(try modelContext.fetch(descriptor))
