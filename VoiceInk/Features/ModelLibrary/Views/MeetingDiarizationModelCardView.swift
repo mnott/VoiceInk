@@ -22,7 +22,7 @@ struct MeetingDiarizationModelCardView: View {
             actionSection
         }
         .padding(16)
-        .background(AppMaterialCardBackground())
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(AppTheme.Surface.subtle))
     }
 
     private var headerSection: some View {
@@ -98,7 +98,7 @@ struct MeetingDiarizationModelCardView: View {
     private var actionSection: some View {
         HStack(spacing: 8) {
             if manager.isDownloaded && !manager.isDownloading {
-                modelStatusPill("Downloaded", systemImage: "checkmark.circle")
+                CatalogDoneMark(label: "Downloaded")
             } else {
                 Button(action: {
                     Task { await manager.download() }
