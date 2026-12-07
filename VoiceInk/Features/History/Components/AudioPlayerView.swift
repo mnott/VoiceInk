@@ -70,6 +70,9 @@ class AudioPlayerManager: ObservableObject {
     private var timer: Timer?
     @Published var isPlaying = false
     @Published var currentTime: TimeInterval = 0
+    /// Bumped on every `seek` - lets a transcript view distinguish "playhead moved by itself"
+    /// from "the user scrubbed" (see `MeetingTranscriptParagraphs`).
+    @Published private(set) var seekCount = 0
     @Published var duration: TimeInterval = 0
     @Published var waveformSamples: [Float] = []
     @Published var isLoadingWaveform = false
@@ -126,6 +129,7 @@ class AudioPlayerManager: ObservableObject {
     func seek(to time: TimeInterval) {
         audioPlayer?.currentTime = time
         currentTime = time
+        seekCount += 1
     }
 
     private func startTimer() {
@@ -153,6 +157,46 @@ class AudioPlayerManager: ObservableObject {
     deinit {
         cleanup()
     }
+}
+
+/// Labelled capsule action button ("Identify Speakers", "Build Samples"): spinner while loading,
+/// checkmark on success, otherwise icon + title.
+struct AsyncCapsuleButton: View {
+    let defaultIcon: String
+    let title: LocalizedStringKey
+    let isLoading: Bool
+    let showSuccess: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if isLoading {
+                    ProgressView()
+                        .controlSize(.small)
+                } else if showSuccess {
+                    Image(systemName: "checkmark")
+                        .foregroundStyle(AppTheme.Status.positive)
+                } else {
+                    Image(systemName: defaultIcon)
+                        .foregroundStyle(.primary)
+                }
+                Text(title)
+                    .foregroundStyle(.primary)
+            }
+            .font(.system(size: 12, weight: .semibold))
+            .padding(.horizontal, 12)
+            .frame(height: 32)
+            .background(Capsule().fill(AppTheme.Surface.subtle))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// "Identify Speakers" is offered on ANY History entry whose audio file still exists, as long as
+/// the diarization model is on disk - imported recordings go through the mono downmix pipeline.
+func isIdentifySpeakersAvailable(audioFileExists: Bool) -> Bool {
+    audioFileExists && MeetingDiarizationModels.isDownloaded
 }
 
 private func formatTime(_ time: TimeInterval) -> String {
