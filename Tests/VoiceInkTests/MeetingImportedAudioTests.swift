@@ -122,9 +122,9 @@ struct MeetingImportedAudioTests {
         FileManager.default.createFile(atPath: existing.path, contents: Data([0]))
         defer { try? FileManager.default.removeItem(at: existing) }
 
-        #expect(!AudioPlayerView.isIdentifySpeakersAvailable(audioFileExists: false), "no audio file - never offered")
+        #expect(!isIdentifySpeakersAvailable(audioFileExists: false), "no audio file - never offered")
         #expect(
-            AudioPlayerView.isIdentifySpeakersAvailable(audioFileExists: true) == MeetingDiarizationModels.isDownloaded,
+            isIdentifySpeakersAvailable(audioFileExists: true) == MeetingDiarizationModels.isDownloaded,
             "audio file - offered exactly when the diarization model is on disk")
     }
 
