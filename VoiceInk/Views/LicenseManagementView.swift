@@ -202,7 +202,7 @@ struct LicenseManagementView: View {
     private var activeLicenseCard: some View {
         LicenseActiveSummaryCard(
             title: "VoiceInk Pro",
-            subtitle: String(format: String(localized: "Version %@ (%@)"), appVersion, appBuild),
+            subtitle: String(format: String(localized: "Version %@ (%@)"), BuildStamp.decorate(appVersion, stamp: BuildStamp.current), appBuild),
             licenseKey: licenseViewModel.licenseKey,
             didCopyLicenseKey: didCopyLicenseKey,
             onCopyLicenseKey: copyLicenseKey

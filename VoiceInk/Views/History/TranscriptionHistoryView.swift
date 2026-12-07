@@ -52,7 +52,8 @@ struct TranscriptionHistoryView: View {
                 descriptor.predicate = #Predicate<Transcription> { transcription in
                     (transcription.deletedAt != nil) == showingDeleted
                         && (transcription.text.localizedStandardContains(searchText)
-                            || (transcription.enhancedText?.localizedStandardContains(searchText) ?? false))
+                            || (transcription.enhancedText?.localizedStandardContains(searchText) ?? false)
+                            || (transcription.title?.localizedStandardContains(searchText) ?? false))
                         && transcription.timestamp < timestamp
                 }
             } else {
@@ -64,7 +65,8 @@ struct TranscriptionHistoryView: View {
             descriptor.predicate = #Predicate<Transcription> { transcription in
                 (transcription.deletedAt != nil) == showingDeleted
                     && (transcription.text.localizedStandardContains(searchText)
-                        || (transcription.enhancedText?.localizedStandardContains(searchText) ?? false))
+                        || (transcription.enhancedText?.localizedStandardContains(searchText) ?? false)
+                        || (transcription.title?.localizedStandardContains(searchText) ?? false))
             }
         } else {
             descriptor.predicate = #Predicate<Transcription> { transcription in
@@ -284,7 +286,12 @@ struct TranscriptionHistoryView: View {
                                         selectionAnchor = transcription
                                     },
                                     onToggleCheck: { toggleSelection(transcription) },
-                                    onSelectionClick: { modifier in handleSelectionClick(transcription, modifier: modifier) }
+                                    onSelectionClick: { modifier in handleSelectionClick(transcription, modifier: modifier) },
+                                    onRename: {
+                                        selectedTranscription = transcription
+                                        selectionAnchor = transcription
+                                        openInfoPanel()
+                                    }
                                 )
                             }
 
@@ -678,7 +685,8 @@ struct TranscriptionHistoryView: View {
                 allDescriptor.predicate = #Predicate<Transcription> { transcription in
                     (transcription.deletedAt != nil) == showingDeleted
                         && (transcription.text.localizedStandardContains(searchText)
-                            || (transcription.enhancedText?.localizedStandardContains(searchText) ?? false))
+                            || (transcription.enhancedText?.localizedStandardContains(searchText) ?? false)
+                            || (transcription.title?.localizedStandardContains(searchText) ?? false))
                 }
             } else {
                 allDescriptor.predicate = #Predicate<Transcription> { transcription in

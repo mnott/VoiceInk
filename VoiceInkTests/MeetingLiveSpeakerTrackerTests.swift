@@ -214,7 +214,7 @@ struct LiveSpeakerMatchStateTests {
         let tracker = makeTracker()
         var matchAttempted = false
         tracker.embed = { _ in [1, 0, 0] }
-        tracker.matchOrRegister = { _, _, _ in
+        tracker.matchOrRegister = { _, _, _, _ in
             matchAttempted = true
             return (id: "spk-mock", name: "Anna")
         }
@@ -229,7 +229,7 @@ struct LiveSpeakerMatchStateTests {
     @Test func reachingTheThresholdMatchesAgainstTheInjectedLibraryAndUpdatesTheLiveLabel() async {
         let tracker = makeTracker()
         tracker.embed = { _ in [1, 0, 0] }
-        tracker.matchOrRegister = { embedding, _, _ in
+        tracker.matchOrRegister = { embedding, _, _, _ in
             #expect(embedding == [1, 0, 0])
             return (id: "spk-anna", name: "Anna")
         }
@@ -254,7 +254,7 @@ struct LiveSpeakerMatchStateTests {
         // name - live chunks, the note and the library must never disagree once matched.
         let tracker = makeTracker()
         tracker.embed = { _ in [1, 0, 0] }
-        tracker.matchOrRegister = { _, _, _ in (id: "spk-new", name: nil) }
+        tracker.matchOrRegister = { _, _, _, _ in (id: "spk-new", name: nil) }
 
         tracker.recordTurn(.remote(slot: 1))
         #expect(tracker.state.label(for: .remote(slot: 1)) == "spk-0001")
@@ -272,7 +272,7 @@ struct LiveSpeakerMatchStateTests {
         let tracker = makeTracker(provisionalID: "spk-adopt-me")
         tracker.embed = { _ in [1, 0, 0] }
         var receivedPreferredID: String?
-        tracker.matchOrRegister = { _, _, preferredID in
+        tracker.matchOrRegister = { _, _, preferredID, _ in
             receivedPreferredID = preferredID
             return (id: preferredID ?? "spk-fallback", name: nil)
         }
@@ -289,7 +289,7 @@ struct LiveSpeakerMatchStateTests {
         let tracker = makeTracker()
         var matchCount = 0
         tracker.embed = { _ in [1, 0, 0] }
-        tracker.matchOrRegister = { _, _, _ in
+        tracker.matchOrRegister = { _, _, _, _ in
             matchCount += 1
             return (id: "spk-anna", name: "Anna")
         }
@@ -300,6 +300,52 @@ struct LiveSpeakerMatchStateTests {
 
         #expect(second == nil)
         #expect(matchCount == 1)
+    }
+
+    /// CHANGE 1: a live newborn must file a REAL birth clip from the slot's pending audio, not
+    /// register with `clipSamples: nil` - runs against the real `SpeakerLibraryStore.shared`
+    /// (default `matchOrRegister`), unlike the mocked tests above.
+    @Test func aLiveNewbornFilesABirthClipFromItsPendingAudio() async {
+        let library = SpeakerLibraryStore.shared
+        let id = "spk-" + UUID().uuidString.prefix(6).lowercased()
+        defer { library.delete(id: id) }
+        let tracker = makeTracker(provisionalID: id)
+        // 19 dims: unique among the suites' synthetic embeddings so nothing else can match it.
+        tracker.embed = { _ in [Float](repeating: 1, count: 19) }
+
+        tracker.recordTurn(.remote(slot: 1))
+        let loudSamples = [Int16](repeating: 1_000, count: Self.thresholdSamples)
+        let task = tracker.observe(slot: 1, samples: loudSamples[...], meetingID: UUID())
+        await task?.value
+
+        #expect(tracker.state.libraryID(forSlot: 1) == id)
+        #expect(library.voice(for: id)?.enrollmentClips.isEmpty == false, "birth clip filed from the slot's pending audio")
+    }
+
+    /// CHANGE 1: a later slot matching THIS meeting's newborn (enrichment, see `matchOrRegister`)
+    /// must also file a real clip, not just grow the embedding.
+    @Test func enrichingThisMeetingsNewbornFilesASecondClip() async {
+        let library = SpeakerLibraryStore.shared
+        // 21 dims: unique among the suites' synthetic embeddings so nothing else can match it.
+        let newbornEmbedding = [Float](repeating: 1, count: 21)
+        let tracker = MeetingLiveSpeakerTracker()
+        tracker.embed = { _ in newbornEmbedding }
+        let meetingID = UUID()
+        let loudSamples = [Int16](repeating: 1_000, count: Self.thresholdSamples)
+
+        tracker.recordTurn(.remote(slot: 1))
+        let firstTask = tracker.observe(slot: 1, samples: loudSamples[...], meetingID: meetingID)
+        await firstTask?.value
+        let newbornID = tracker.state.libraryID(forSlot: 1)!
+        defer { library.delete(id: newbornID) }
+        #expect(library.voice(for: newbornID)?.enrollmentClips.count == 1)
+
+        tracker.recordTurn(.remote(slot: 2))
+        let secondTask = tracker.observe(slot: 2, samples: loudSamples[...], meetingID: meetingID)
+        await secondTask?.value
+
+        #expect(tracker.state.libraryID(forSlot: 2) == newbornID, "the same newborn matched again")
+        #expect(library.voice(for: newbornID)?.enrollmentClips.count == 2, "the enrichment match also filed a real clip")
     }
 }
 
@@ -334,7 +380,7 @@ struct BoundedMatchWaitTests {
         let tracker = MeetingLiveSpeakerTracker()
         tracker.generateProvisionalID = { _ in "spk-provisional" }
         tracker.embed = { _ in [1, 0, 0] }
-        tracker.matchOrRegister = { _, _, _ in (id: "spk-anna", name: "Anna") }
+        tracker.matchOrRegister = { _, _, _, _ in (id: "spk-anna", name: "Anna") }
 
         tracker.recordTurn(.remote(slot: 1))
         let task = tracker.observe(slot: 1, samples: makeSamples(count: Self.thresholdSamples)[...], meetingID: UUID())
@@ -351,7 +397,7 @@ struct BoundedMatchWaitTests {
             await embedGate.wait()
             return [1, 0, 0]
         }
-        tracker.matchOrRegister = { _, _, _ in (id: "spk-anna", name: "Anna") }
+        tracker.matchOrRegister = { _, _, _, _ in (id: "spk-anna", name: "Anna") }
 
         tracker.recordTurn(.remote(slot: 1))
         let task = tracker.observe(slot: 1, samples: makeSamples(count: Self.thresholdSamples)[...], meetingID: UUID())
@@ -378,7 +424,7 @@ struct BoundedMatchWaitTests {
         let tracker = MeetingLiveSpeakerTracker()
         tracker.generateProvisionalID = { _ in "spk-provisional" }
         tracker.embed = { _ in [1, 0, 0] }
-        tracker.matchOrRegister = { _, _, _ in (id: "spk-anna", name: "Anna") }
+        tracker.matchOrRegister = { _, _, _, _ in (id: "spk-anna", name: "Anna") }
 
         tracker.recordTurn(.remote(slot: 1))
         let task = tracker.observe(slot: 1, samples: makeSamples(count: Self.thresholdSamples)[...], meetingID: UUID())

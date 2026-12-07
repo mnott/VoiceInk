@@ -51,7 +51,8 @@ struct InlineHistoryView: View {
                 descriptor.predicate = #Predicate<Transcription> { transcription in
                     (transcription.deletedAt != nil) == showingDeleted
                         && (transcription.text.localizedStandardContains(searchText)
-                            || (transcription.enhancedText?.localizedStandardContains(searchText) ?? false))
+                            || (transcription.enhancedText?.localizedStandardContains(searchText) ?? false)
+                            || (transcription.title?.localizedStandardContains(searchText) ?? false))
                         && transcription.timestamp < timestamp
                 }
             } else {
@@ -63,7 +64,8 @@ struct InlineHistoryView: View {
             descriptor.predicate = #Predicate<Transcription> { transcription in
                 (transcription.deletedAt != nil) == showingDeleted
                     && (transcription.text.localizedStandardContains(searchText)
-                        || (transcription.enhancedText?.localizedStandardContains(searchText) ?? false))
+                        || (transcription.enhancedText?.localizedStandardContains(searchText) ?? false)
+                        || (transcription.title?.localizedStandardContains(searchText) ?? false))
             }
         } else {
             descriptor.predicate = #Predicate<Transcription> { transcription in
@@ -116,7 +118,7 @@ struct InlineHistoryView: View {
                     }
             }
 
-            if !selectedTranscriptions.isEmpty || (isShowingDeleted && !displayedTranscriptions.isEmpty) {
+            if !selectedTranscriptions.isEmpty || !displayedTranscriptions.isEmpty {
                 Divider()
                 selectionBar
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -312,6 +314,20 @@ struct InlineHistoryView: View {
                 }
                 .font(.system(size: 12, weight: .medium))
                 .buttonStyle(.plain)
+                .foregroundColor(.secondary)
+            }
+
+            if !isShowingDeleted {
+                Menu("Select Shorter Than") {
+                    ForEach(HistorySelectionHelper.durationPresets, id: \.seconds) { preset in
+                        Button(preset.label) {
+                            Task { await selectShorterThan(preset.seconds) }
+                        }
+                    }
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .font(.system(size: 12, weight: .medium))
                 .foregroundColor(.secondary)
             }
         }
@@ -628,7 +644,8 @@ struct InlineHistoryView: View {
                 allDescriptor.predicate = #Predicate<Transcription> { transcription in
                     (transcription.deletedAt != nil) == showingDeleted
                         && (transcription.text.localizedStandardContains(searchText)
-                            || (transcription.enhancedText?.localizedStandardContains(searchText) ?? false))
+                            || (transcription.enhancedText?.localizedStandardContains(searchText) ?? false)
+                            || (transcription.title?.localizedStandardContains(searchText) ?? false))
                 }
             } else {
                 allDescriptor.predicate = #Predicate<Transcription> { transcription in
@@ -653,6 +670,23 @@ struct InlineHistoryView: View {
             print("Error selecting all transcriptions: \(error)")
         }
     }
+
+    private func selectShorterThan(_ maxDuration: TimeInterval) async {
+        do {
+            var descriptor = FetchDescriptor<Transcription>(
+                predicate: HistorySelectionHelper.selectShorterThanPredicate(
+                    maxDuration: maxDuration, searchText: searchText)
+            )
+            descriptor.propertiesToFetch = [\.id]
+            let matches = try modelContext.fetch(descriptor)
+
+            await MainActor.run {
+                selectedTranscriptions = Set(matches)
+            }
+        } catch {
+            print("Error selecting shorter-than transcriptions: \(error)")
+        }
+    }
 }
 
 private enum InlineHistoryPanelMode {
@@ -673,6 +707,10 @@ private struct HistoryCardRow: View {
     let onShowInfo: () -> Void
 
     @State private var selectedTab: TranscriptionTab = .original
+    /// Owned by the row and injected into both the transcript (span taps) and the player controls,
+    /// so the two drive the same `AVAudioPlayer` - only one row is expanded at a time.
+    @StateObject private var playerManager = AudioPlayerManager()
+    @Environment(\.modelContext) private var modelContext
 
     private var displayText: String {
         switch selectedTab {
@@ -691,6 +729,15 @@ private struct HistoryCardRow: View {
             return true
         }
         return false
+    }
+
+    /// Turn spans are offsets into `transcription.text`, so only the Original tab gets the tappable
+    /// follow-along transcript - and only when the audio they seek into still exists.
+    private var playableSpans: [TurnSpan] {
+        guard selectedTab == .original, hasAudioFile,
+            let spans = transcription.meetingTurnSpans, !spans.isEmpty
+        else { return [] }
+        return spans
     }
 
     var body: some View {
@@ -713,9 +760,20 @@ private struct HistoryCardRow: View {
                 .labelsHidden()
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(transcription.timestamp, format: .dateTime.month(.abbreviated).day().hour().minute())
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(.secondary)
+                    if let title = transcription.title {
+                        Text(title)
+                            .font(.system(size: 13, weight: .semibold))
+                            .lineLimit(1)
+                            .foregroundColor(.primary)
+                    }
+
+                    HStack {
+                        Text(transcription.timestamp, format: .dateTime.month(.abbreviated).day().hour().minute())
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundColor(.secondary)
+                        Spacer()
+                        TranscriptionDurationBadge(duration: transcription.duration)
+                    }
 
                     if !isExpanded {
                         Text(transcription.enhancedText ?? transcription.text)
@@ -740,6 +798,9 @@ private struct HistoryCardRow: View {
                 } else {
                     onToggleExpand()
                 }
+            }
+            .contextMenu {
+                Button("Rename…", action: onShowInfo)
             }
 
             if isExpanded {
@@ -779,10 +840,13 @@ private struct HistoryCardRow: View {
             }
 
             ScrollView {
-                MarkdownContentView(
-                    displayText,
-                    fontSize: 14,
-                    foregroundColor: AppTheme.Text.primary
+                MeetingTranscriptView(
+                    text: displayText,
+                    spans: playableSpans,
+                    onSpanTap: { playerManager.playSpan($0) },
+                    player: playerManager,
+                    correction: MeetingSpeakerCorrection.Scope(
+                        transcription: transcription, library: .shared, modelContext: modelContext)
                 )
             }
             .frame(maxHeight: 350)
@@ -792,7 +856,7 @@ private struct HistoryCardRow: View {
                 let url = URL(string: urlString)
             {
                 Divider()
-                AudioPlayerView(url: url, transcription: transcription, onInfoTap: onShowInfo)
+                AudioPlayerView(url: url, transcription: transcription, onInfoTap: onShowInfo, playerManager: playerManager)
                     .padding(.vertical, 4)
             } else {
                 HStack {

@@ -171,8 +171,9 @@ class VoiceInkEngine: NSObject, ObservableObject {
     /// slot's arrival-ordered index is unrelated to a system-diarized one's, even though both
     /// happen to start counting from 0.
     let micSpeakerTracker = MeetingLiveSpeakerTracker()
-    /// "" while capture is idle or no turn has happened yet; otherwise "Me" or the current remote
-    /// speaker's session id/library name - kept in sync by `refreshCurrentMeetingSpeakerLabel`.
+    /// "" while capture is idle or no turn has happened yet; otherwise the me voice's display name
+    /// (see `SpeakerLibraryStore.meDisplayName`) or the current remote speaker's session id/library
+    /// name - kept in sync by `refreshCurrentMeetingSpeakerLabel`.
     @Published private(set) var currentMeetingSpeakerLabel: String = ""
     /// Holds/merges a meeting chunk's delivery while the user is typing into the destination -
     /// see `VoiceInkEngine+Meeting.deliverMeetingChunkText` and `MeetingChunkDeliveryGuard`.
@@ -248,12 +249,14 @@ class VoiceInkEngine: NSObject, ObservableObject {
             return
         }
         if let speaker = liveSpeakerTracker.state.currentSpeaker {
-            currentMeetingSpeakerLabel = liveSpeakerTracker.state.label(for: speaker)
+            currentMeetingSpeakerLabel = liveSpeakerTracker.state.label(
+                for: speaker, meName: SpeakerLibraryStore.shared.meDisplayName)
         } else if let slot = micSpeakerTracker.state.mostRecentRemoteSlot, micSpeakerTracker.state.currentSpeaker != nil {
             currentMeetingSpeakerLabel = MeetingMicSpeakerMapper.label(
                 libraryID: micSpeakerTracker.state.libraryID(forSlot: slot),
                 isMeVoice: { SpeakerLibraryStore.shared.voice(for: $0)?.isMe == true },
-                fallback: micSpeakerTracker.state.label(for: .remote(slot: slot)))
+                fallback: micSpeakerTracker.state.label(for: .remote(slot: slot)),
+                meName: SpeakerLibraryStore.shared.meDisplayName)
         } else {
             currentMeetingSpeakerLabel = ""
         }

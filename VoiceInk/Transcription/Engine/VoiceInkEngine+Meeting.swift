@@ -57,7 +57,8 @@ extension VoiceInkEngine {
                     isAutomatic: false)
             }
             let sessionRecordingURL = capture?.recordingURL
-            let sessionStartedAt = capture?.startedAt
+            // The History entry is stamped with the stop moment (not the start) so it sorts at the top when the meeting ends.
+            let sessionStoppedAt = Date()
             let wasInPersonWithNoMeVoice =
                 capture?.captureMode == .inPerson && !SpeakerLibraryStore.shared.voices.contains { $0.isMe }
             capture?.stop()
@@ -88,9 +89,9 @@ extension VoiceInkEngine {
             liveSpeakerTracker.reset()
             micSpeakerTracker.reset()
 
-            if let sessionRecordingURL, let sessionStartedAt {
+            if let sessionRecordingURL {
                 enqueueMeetingRecordingTranscription(
-                    recordingURL: sessionRecordingURL, startedAt: sessionStartedAt,
+                    recordingURL: sessionRecordingURL, stoppedAt: sessionStoppedAt,
                     diarizer: sessionDiarizer, micDiarizer: sessionMicDiarizer,
                     sessionIDBySlot: sessionIDBySlot, micSessionIDBySlot: micSessionIDBySlot,
                     meetingID: sessionMeetingID)
@@ -409,7 +410,7 @@ extension VoiceInkEngine {
                 micNoiseFloor: cut.micNoiseFloor, systemNoiseFloor: cut.systemNoiseFloor,
                 systemDiarization: cut.systemDiarization, micDiarization: cut.micDiarization)
             await observeLiveSpeakers(in: result.turns, mic: cut.mic, system: cut.system)
-            combinedText = MeetingTurnTranscriptRenderer.render(result.turns) { [liveSpeakerTracker, micSpeakerTracker] speaker in
+            combinedText = MeetingTurnTranscriptRenderer.render(result.turns, meName: SpeakerLibraryStore.shared.meDisplayName) { [liveSpeakerTracker, micSpeakerTracker] speaker in
                 switch speaker {
                 case .other(let slot?):
                     return liveSpeakerTracker.state.label(for: .remote(slot: slot))
@@ -417,7 +418,8 @@ extension VoiceInkEngine {
                     return MeetingMicSpeakerMapper.label(
                         libraryID: micSpeakerTracker.state.libraryID(forSlot: slot),
                         isMeVoice: { SpeakerLibraryStore.shared.voice(for: $0)?.isMe == true },
-                        fallback: micSpeakerTracker.state.label(for: .remote(slot: slot)))
+                        fallback: micSpeakerTracker.state.label(for: .remote(slot: slot)),
+                        meName: SpeakerLibraryStore.shared.meDisplayName)
                 default:
                     return nil
                 }
@@ -494,20 +496,42 @@ extension VoiceInkEngine {
     // MARK: - Whole-meeting History record (created once, at stop)
 
     private func enqueueMeetingRecordingTranscription(
-        recordingURL: URL, startedAt: Date, diarizer: MeetingDiarizer?, micDiarizer: MeetingDiarizer?,
+        recordingURL: URL, stoppedAt: Date, diarizer: MeetingDiarizer?, micDiarizer: MeetingDiarizer?,
         sessionIDBySlot: [Int: String], micSessionIDBySlot: [Int: String], meetingID: UUID
     ) {
         let previousTask = meetingChunkTask
         meetingChunkTask = Task { [weak self] in
             await previousTask?.value
             await self?.transcribeAndSaveMeetingRecording(
-                recordingURL: recordingURL, startedAt: startedAt, diarizer: diarizer, micDiarizer: micDiarizer,
+                recordingURL: recordingURL, stoppedAt: stoppedAt, diarizer: diarizer, micDiarizer: micDiarizer,
                 sessionIDBySlot: sessionIDBySlot, micSessionIDBySlot: micSessionIDBySlot, meetingID: meetingID)
         }
     }
 
+    /// The History entry is stamped with the meeting's STOP time: History sorts by `timestamp`, so
+    /// a start-time stamp buried a long meeting below everything dictated while it ran. Nothing
+    /// reads the meeting start from `timestamp` (turn offsets come from the recording itself).
+    /// The session's own `meetingID` replaces the fresh one `Transcription.init` generates - see
+    /// `toggleMeetingCapture`'s `sessionMeetingID` doc comment.
+    static func makeMeetingTranscription(
+        hasSpeech: Bool, duration: TimeInterval, recordingURL: URL, modelName: String, stoppedAt: Date,
+        meetingID: UUID
+    ) -> Transcription {
+        let transcription = Transcription(
+            text: hasSpeech ? "" : String(localized: "(no speech detected)"),
+            duration: duration,
+            audioFileURL: recordingURL.absoluteString,
+            transcriptionModelName: modelName,
+            transcriptionStatus: .completed,
+            isMeetingRecording: true
+        )
+        transcription.timestamp = stoppedAt
+        transcription.id = meetingID
+        return transcription
+    }
+
     private func transcribeAndSaveMeetingRecording(
-        recordingURL: URL, startedAt: Date, diarizer: MeetingDiarizer?, micDiarizer: MeetingDiarizer?,
+        recordingURL: URL, stoppedAt: Date, diarizer: MeetingDiarizer?, micDiarizer: MeetingDiarizer?,
         sessionIDBySlot: [Int: String], micSessionIDBySlot: [Int: String], meetingID: UUID
     ) async {
         guard
@@ -546,18 +570,9 @@ extension VoiceInkEngine {
         }
 
         let library = SpeakerLibraryStore.shared
-        let transcription = Transcription(
-            text: hasSpeech ? "" : String(localized: "(no speech detected)"),
-            duration: duration,
-            audioFileURL: recordingURL.absoluteString,
-            transcriptionModelName: transcriptionConfiguration.model.displayName,
-            transcriptionStatus: .completed,
-            isMeetingRecording: true
-        )
-        transcription.timestamp = startedAt
-        // Reuse the session's own meeting id (not the fresh one `Transcription.init` generates) -
-        // see `toggleMeetingCapture`'s `sessionMeetingID` doc comment.
-        transcription.id = meetingID
+        let transcription = Self.makeMeetingTranscription(
+            hasSpeech: hasSpeech, duration: duration, recordingURL: recordingURL,
+            modelName: transcriptionConfiguration.model.displayName, stoppedAt: stoppedAt, meetingID: meetingID)
 
         if hasSpeech {
             let channels = (try? MeetingRecordingWriter.readChannels(from: recordingURL)) ?? (mic: [], system: [])
@@ -565,8 +580,8 @@ extension VoiceInkEngine {
                 to: turns, systemChannel: channels.system, micChannel: channels.mic,
                 meetingID: meetingID, library: library,
                 sessionIDBySlot: sessionIDBySlot, micSessionIDBySlot: micSessionIDBySlot)
-            transcription.meetingTurns = turns
-            transcription.text = MeetingSpeakerTranscriptRenderer.render(turns) { library.name(for: $0) }
+            transcription.setMeetingTurns(
+                turns, nameForSpeakerID: { library.name(for: $0) }, meName: library.meVoice?.name)
         }
 
         modelContext.insert(transcription)

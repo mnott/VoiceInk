@@ -1,18 +1,52 @@
+import SwiftData
 import SwiftUI
 
 /// Reusable component that displays transcription Details and AI Request sections.
 /// Used in both the inline history side panel and the separate history window's metadata view.
 struct TranscriptionInfoPanel: View {
     let transcription: Transcription
+    @State private var titleInput: String
+    @FocusState private var isTitleFocused: Bool
+    @Environment(\.modelContext) private var modelContext
+
+    init(transcription: Transcription) {
+        self.transcription = transcription
+        _titleInput = State(initialValue: transcription.title ?? "")
+    }
 
     var body: some View {
         Form {
+            titleSection
             detailsSection
             aiRequestSection
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    // MARK: - Title Section
+
+    private var titleSection: some View {
+        Section {
+            TextField("Untitled", text: $titleInput)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13, weight: .semibold))
+                .focused($isTitleFocused)
+                .onSubmit(commitTitle)
+                .onChange(of: isTitleFocused) { _, focused in
+                    if !focused { commitTitle() }
+                }
+        } header: {
+            Text("Title")
+        }
+    }
+
+    private func commitTitle() {
+        let trimmed = titleInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        titleInput = trimmed
+        transcription.title = trimmed.isEmpty ? nil : trimmed
+        try? modelContext.save()
     }
 
     // MARK: - Details Section

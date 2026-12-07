@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 
 /// Turns a whole-meeting stereo recording (`MeetingRecordingWriter`'s output) into a turn-ordered,
@@ -20,6 +21,80 @@ enum MeetingRecordingTranscriber {
     // Comfortably above MeetingTurnBuilder's 2 s interjection tolerance and MeetingVAD's 500 ms
     // hangover, so a cut here can never land inside an in-progress region or interjection.
     private static let mutualSilenceTailFrames = Int(3 * sampleRate)
+
+    enum ImportError: Error {
+        case cannotDecode
+    }
+
+    /// Decodes any recording `AVAudioFile` can read (m4a/aac, mp3, a plain mono wav, ...) into a
+    /// temporary stereo 16 kHz Int16 WAV shaped exactly like `MeetingRecordingWriter`'s output,
+    /// with the recording's 16 kHz mono downmix on the system ("Others") channel and a silent
+    /// mic channel - so an imported file can go through the unmodified `transcribe(stereoURL:...)`
+    /// pipeline below instead of a second transcriber. The same mixdown target as
+    /// `MeetingAudioCapture`'s taps (16 kHz Int16 mono); the source is decoded in ~1 s blocks
+    /// (AVAudioFile + AVAudioConverter) so memory stays bounded no matter the file's length.
+    ///
+    /// The caller deletes the returned file when done with it (it also feeds
+    /// `MeetingRecordingWriter.readChannels` for speaker-clip extraction).
+    static func systemOnlyStereoWAV(from url: URL) throws -> URL {
+        let file: AVAudioFile
+        do {
+            file = try AVAudioFile(forReading: url)
+        } catch {
+            throw ImportError.cannotDecode
+        }
+        let source = file.processingFormat
+        guard
+            let mono16k = AVAudioFormat(
+                commonFormat: .pcmFormatInt16, sampleRate: Double(MeetingRecordingWriter.sampleRate), channels: 1,
+                interleaved: true),
+            let converter = AVAudioConverter(from: source, to: mono16k),
+            let input = AVAudioPCMBuffer(pcmFormat: source, frameCapacity: 48_000),  // ~1 s at 48 kHz source rate
+            // Output capacity for one full input block, resampled, with headroom.
+            let output = AVAudioPCMBuffer(
+                pcmFormat: mono16k,
+                frameCapacity: AVAudioFrameCount((Double(input.frameCapacity) * 16000.0 / source.sampleRate).rounded(.up) + 64))
+        else {
+            throw ImportError.cannotDecode
+        }
+
+        let stereoURL = FileManager.default.temporaryDirectory.appendingPathComponent("imported-\(UUID().uuidString).wav")
+        do {
+            let writer = try MeetingRecordingWriter(url: stereoURL)
+            var reachedEnd = false
+            while !reachedEnd {
+                // Reads the next source block on demand; AVAudioConverter may call this more than
+                // once per `convert` - every block must be handed over exactly once, so the end
+                // flag is set inside the block the moment a read comes up short or fails.
+                let supply: AVAudioConverterInputBlock = { _, outStatus in
+                    if reachedEnd { outStatus.pointee = .endOfStream; return nil }
+                    input.frameLength = 0
+                    do { try file.read(into: input) } catch { reachedEnd = true; outStatus.pointee = .endOfStream; return nil }
+                    if input.frameLength == 0 { reachedEnd = true; outStatus.pointee = .endOfStream; return nil }
+                    outStatus.pointee = .haveData
+                    return input
+                }
+                output.frameLength = 0
+                var conversionError: NSError?
+                let status = converter.convert(to: output, error: &conversionError, withInputFrom: supply)
+                guard status != .error, conversionError == nil else { throw ImportError.cannotDecode }
+
+                if output.frameLength > 0 {
+                    let count = Int(output.frameLength)
+                    let mono = output.int16ChannelData![0].withMemoryRebound(to: Int16.self, capacity: count) {
+                        [Int16](UnsafeBufferPointer(start: $0, count: count))
+                    }
+                    try writer.append(mic: [Int16](repeating: 0, count: count), system: mono)
+                }
+                if status == .endOfStream { reachedEnd = true }
+            }
+            try writer.finish()
+        } catch {
+            try? FileManager.default.removeItem(at: stereoURL)
+            throw error
+        }
+        return stereoURL
+    }
 
     /// Transcribes the whole recording and returns its turns as meeting-global-sample-offset
     /// `MeetingTurnRecord`s (diarized slot set where diarization ran, `speakerID` always `nil` -

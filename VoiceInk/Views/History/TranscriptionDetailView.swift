@@ -3,6 +3,10 @@ import SwiftUI
 struct TranscriptionDetailView: View {
     let transcription: Transcription
     var onInfoTap: (() -> Void)?
+    /// Owned here and injected into `AudioPlayerView` so tapping a transcript span and the
+    /// player controls drive the same `AVAudioPlayer`.
+    @StateObject private var playerManager = AudioPlayerManager()
+    @Environment(\.modelContext) private var modelContext
 
     private var hasAudioFile: Bool {
         if let urlString = transcription.audioFileURL,
@@ -14,6 +18,13 @@ struct TranscriptionDetailView: View {
         return false
     }
 
+    /// A meeting note is tappable only when it carries spans AND the audio they point into still
+    /// exists - otherwise (old notes, deleted audio) it renders exactly as it always did.
+    private var playableSpans: [TurnSpan] {
+        guard hasAudioFile, let spans = transcription.meetingTurnSpans, !spans.isEmpty else { return [] }
+        return spans
+    }
+
     var body: some View {
         VStack(spacing: 12) {
             ScrollView {
@@ -21,7 +32,12 @@ struct TranscriptionDetailView: View {
                     MessageBubble(
                         label: "Original",
                         text: transcription.text,
-                        isEnhanced: false
+                        isEnhanced: false,
+                        spans: playableSpans,
+                        onSpanTap: { playerManager.playSpan($0) },
+                        player: playerManager,
+                        correction: MeetingSpeakerCorrection.Scope(
+                            transcription: transcription, library: .shared, modelContext: modelContext)
                     )
 
                     if let enhancedText = transcription.enhancedText {
@@ -41,7 +57,7 @@ struct TranscriptionDetailView: View {
                 VStack(spacing: 0) {
                     Divider()
 
-                    AudioPlayerView(url: url, transcription: transcription, onInfoTap: onInfoTap)
+                    AudioPlayerView(url: url, transcription: transcription, onInfoTap: onInfoTap, playerManager: playerManager)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
                         .background(
@@ -65,6 +81,16 @@ private struct MessageBubble: View {
     let label: LocalizedStringKey
     let text: String
     let isEnhanced: Bool
+    /// Non-empty only for a meeting note whose audio still exists: each turn paragraph becomes a
+    /// visibly tappable block (see `MeetingTranscriptView`). Empty renders the note exactly
+    /// as before.
+    var spans: [TurnSpan] = []
+    var onSpanTap: ((TurnSpan) -> Void)? = nil
+    /// The bubble's own audio player - the same instance the waveform controls drive - read here
+    /// for the follow-along highlight while playback runs. nil for bubbles with no playback.
+    var player: AudioPlayerManager? = nil
+    /// Speaker-correction scope for a meeting note; nil for bubbles without one.
+    var correction: MeetingSpeakerCorrection.Scope? = nil
 
     var body: some View {
         HStack(alignment: .bottom) {
@@ -77,11 +103,13 @@ private struct MessageBubble: View {
                     .padding(.horizontal, 12)
 
                 ScrollView {
-                    MarkdownContentView(
-                        text,
-                        fontSize: 14,
-                        foregroundColor: AppTheme.Text.primary,
-                        alignment: isEnhanced ? .leading : .trailing
+                    MeetingTranscriptView(
+                        text: text,
+                        spans: spans,
+                        onSpanTap: onSpanTap,
+                        player: player,
+                        alignment: isEnhanced ? .leading : .trailing,
+                        correction: correction
                     )
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)

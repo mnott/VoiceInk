@@ -6,6 +6,7 @@ enum BackupCategory: String, CaseIterable, Hashable {
     case modes
     case dictionary
     case customModels
+    case speakerLibrary
 
     var title: String {
         switch self {
@@ -19,6 +20,8 @@ enum BackupCategory: String, CaseIterable, Hashable {
             return String(localized: "Dictionary")
         case .customModels:
             return String(localized: "Custom Model Definitions")
+        case .speakerLibrary:
+            return String(localized: "Speaker Library")
         }
     }
 }
@@ -134,6 +137,30 @@ struct WordBackup: Codable {
     }
 }
 
+/// One remembered voice of the speaker library, as carried in a settings backup. Deliberately
+/// WITHOUT the sample .wav clips (their bytes would dominate the file; the embedding alone is
+/// what matching needs - see `SpeakerMatching`) and without `meetingIDs` (those belong to the
+/// exporting machine's History). Import merges - see `SpeakerLibraryStore.mergeImported`.
+struct SpeakerVoiceBackup: Codable {
+    let id: String
+    let name: String?
+    let embedding: [Float]
+    let embeddingCount: Int
+    let isMe: Bool
+    let firstHeard: Date
+    let lastHeard: Date
+
+    init(voice: SpeakerVoice) {
+        self.id = voice.id
+        self.name = voice.name
+        self.embedding = voice.embedding
+        self.embeddingCount = voice.embeddingCount
+        self.isMe = voice.isMe
+        self.firstHeard = voice.firstHeard
+        self.lastHeard = voice.lastHeard
+    }
+}
+
 struct BackupFile: Codable {
     let version: String
     let customPrompts: [CustomPrompt]
@@ -144,10 +171,11 @@ struct BackupFile: Codable {
     let generalSettings: GeneralBackup?
     let customEmojis: [String]?
     let customCloudModels: [CustomModelBackup]?
+    let speakerLibrary: [SpeakerVoiceBackup]?
 
     private enum CodingKeys: String, CodingKey {
         case version, customPrompts, modeConfigs, modeShortcuts, vocabularyWords, wordReplacements, generalSettings,
-            customEmojis, customCloudModels
+            customEmojis, customCloudModels, speakerLibrary
         case legacyModeConfigs = "powerModeConfigs"
         case legacyModeShortcuts = "powerModeShortcuts"
     }
@@ -155,7 +183,8 @@ struct BackupFile: Codable {
     init(
         version: String, customPrompts: [CustomPrompt], modeConfigs: [ModeConfig],
         modeShortcuts: [String: ShortcutBackup]?, vocabularyWords: [WordBackup]?, wordReplacements: [String: String]?,
-        generalSettings: GeneralBackup?, customEmojis: [String]?, customCloudModels: [CustomModelBackup]?
+        generalSettings: GeneralBackup?, customEmojis: [String]?, customCloudModels: [CustomModelBackup]?,
+        speakerLibrary: [SpeakerVoiceBackup]? = nil
     ) {
         self.version = version
         self.customPrompts = customPrompts
@@ -166,6 +195,7 @@ struct BackupFile: Codable {
         self.generalSettings = generalSettings
         self.customEmojis = customEmojis
         self.customCloudModels = customCloudModels
+        self.speakerLibrary = speakerLibrary
     }
 
     init(from decoder: Decoder) throws {
@@ -184,6 +214,7 @@ struct BackupFile: Codable {
         generalSettings = try container.decodeIfPresent(GeneralBackup.self, forKey: .generalSettings)
         customEmojis = try container.decodeIfPresent([String].self, forKey: .customEmojis)
         customCloudModels = try container.decodeIfPresent([CustomModelBackup].self, forKey: .customCloudModels)
+        speakerLibrary = try container.decodeIfPresent([SpeakerVoiceBackup].self, forKey: .speakerLibrary)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -197,5 +228,6 @@ struct BackupFile: Codable {
         try container.encodeIfPresent(generalSettings, forKey: .generalSettings)
         try container.encodeIfPresent(customEmojis, forKey: .customEmojis)
         try container.encodeIfPresent(customCloudModels, forKey: .customCloudModels)
+        try container.encodeIfPresent(speakerLibrary, forKey: .speakerLibrary)
     }
 }

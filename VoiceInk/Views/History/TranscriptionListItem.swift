@@ -7,6 +7,7 @@ struct TranscriptionListItem: View {
     let onSelect: () -> Void
     let onToggleCheck: () -> Void
     let onSelectionClick: (HistoryRowClickModifier) -> Void
+    let onRename: () -> Void
 
     var body: some View {
         HStack(spacing: 8) {
@@ -27,22 +28,19 @@ struct TranscriptionListItem: View {
             .labelsHidden()
 
             VStack(alignment: .leading, spacing: 4) {
+                if let title = transcription.title {
+                    Text(title)
+                        .font(.system(size: 12, weight: .semibold))
+                        .lineLimit(1)
+                        .foregroundColor(.primary)
+                }
+
                 HStack {
                     Text(transcription.timestamp, format: .dateTime.month(.abbreviated).day().hour().minute())
                         .font(.system(size: 11, weight: .medium))
                         .foregroundColor(.secondary)
                     Spacer()
-                    if transcription.duration > 0 {
-                        Text(transcription.duration.formatTiming())
-                            .font(.system(size: 10, weight: .medium))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
-                            .background(
-                                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                    .fill(AppTheme.Surface.card)
-                            )
-                            .foregroundColor(.secondary)
-                    }
+                    TranscriptionDurationBadge(duration: transcription.duration)
                 }
 
                 Text(transcription.enhancedText ?? transcription.text)
@@ -76,6 +74,28 @@ struct TranscriptionListItem: View {
             } else {
                 onSelect()
             }
+        }
+        .contextMenu {
+            Button("Rename…", action: onRename)
+        }
+    }
+}
+
+/// Duration badge shared by the main History list and the separate History window's list.
+struct TranscriptionDurationBadge: View {
+    let duration: TimeInterval
+
+    var body: some View {
+        if duration > 0 {
+            Text(duration.formatTiming())
+                .font(.system(size: 10, weight: .medium))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .background(
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(AppTheme.Surface.card)
+                )
+                .foregroundColor(.secondary)
         }
     }
 }

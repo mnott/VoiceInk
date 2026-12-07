@@ -1,0 +1,14 @@
+<h3>What's New in VoiceInk 2.2.2</h3>
+<p>Speaker identification for any recording, a speaker library you can correct, back up and rebuild, and a follow-along meeting transcript.</p>
+<ul>
+  <li>🎧 <strong>Identify speakers in any recording</strong> — Dropped-in audio (m4a, mono WAV, anything VoiceInk can decode) now goes through the meeting speaker pipeline, so different voices are separated even when the file is not a stereo meeting capture. The language is auto-detected.</li>
+  <li>▶️ <strong>Follow-along transcript</strong> — Click any paragraph of an annotated transcript to play it from there; the play button doubles as pause, the progress bar moves the highlighted paragraph, and a button jumps to the next paragraph whose speaker is still unidentified.</li>
+  <li>🗣️ <strong>Correct speakers in place</strong> — Name a speaker on one paragraph and every paragraph of that voice follows; "This is me" claims the whole voice. Corrections feed back into the voice fingerprints, so identification improves over time.</li>
+  <li>🙋 <strong>"This is me" setting</strong> — Pick which library voice is you in the Meeting Capture settings, with a real name instead of "Me".</li>
+  <li>📚 <strong>Speaker library</strong> — One row per speaker with several samples, play/pause per sample, "Delete Unnamed" to clear leftover voices, and a larger sample corpus per voice (up to 24 clips / 10 minutes) with a 1.5 s minimum per clip.</li>
+  <li>🧱 <strong>Build Samples From This Transcript</strong> — Rebuilds each speaker's samples from a corrected transcript and re-computes the fingerprints; failures now say why (audio missing, turns too short, embedder unavailable).</li>
+  <li>💾 <strong>Speaker library backup</strong> — Export the library as a single timestamped zip (fingerprints plus raw audio clips) and import it again with Merge or Replace. Raw clips let fingerprints be regenerated when the embedding model changes.</li>
+  <li>📌 <strong>Pin from the menu bar</strong> — "Pin Frontmost Window" in the menu-bar menu does the same as the pin hotkey.</li>
+  <li>🗂️ <strong>History</strong> — Entry titles you can rename, duration badges, "Select Shorter Than" for bulk clean-up, meeting entries stamped at stop time, and empty dictations no longer saved.</li>
+  <li>🏷️ <strong>Clearer actions</strong> — "Identify Speakers" and "Build Samples" are labeled buttons in the audio player.</li>
+</ul>

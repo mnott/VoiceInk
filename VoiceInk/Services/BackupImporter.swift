@@ -87,6 +87,23 @@ enum BackupImporter {
         if categories.contains(.customModels) {
             importCustomModels(backup.customCloudModels, transcriptionModelManager: transcriptionModelManager)
         }
+
+        if categories.contains(.speakerLibrary) {
+            importSpeakerLibrary(backup.speakerLibrary)
+        }
+    }
+
+    /// Embeddings merge into the local library (never overwrite it - see
+    /// `SpeakerLibraryStore.mergeImported`); a backup written before this section existed has
+    /// `nil` here and leaves the library untouched.
+    @MainActor
+    private static func importSpeakerLibrary(_ voices: [SpeakerVoiceBackup]?) {
+        guard let voices, !voices.isEmpty else {
+            print("No speaker library found in the imported file. Existing voices remain unchanged.")
+            return
+        }
+        SpeakerLibraryStore.shared.mergeImported(voices: voices)
+        print("Successfully merged \(voices.count) speaker voices into the local library.")
     }
 
     @MainActor

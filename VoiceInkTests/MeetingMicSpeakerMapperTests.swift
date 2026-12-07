@@ -14,6 +14,15 @@ struct MeetingMicSpeakerMapperTests {
         #expect(label == "Me")
     }
 
+    @Test func meVoiceMatchRendersTheMeDisplayNameNotTheGenericMe() {
+        // `meName` is `SpeakerLibraryStore.meDisplayName` at the engine call sites - a named
+        // "this is me" voice renders its name; the default (no meName) stays the generic "Me"
+        // covered by the test above.
+        let label = MeetingMicSpeakerMapper.label(
+            libraryID: "spk-me", isMeVoice: { $0 == "spk-me" }, fallback: "spk-0001", meName: "Alex")
+        #expect(label == "Alex")
+    }
+
     @Test func resolvedSlotNotMatchingTheMeVoiceShowsTheFallback() {
         // A named ("Anna") or still-unnamed ("spk-xxxx") non-"me" match - either way, not "Me".
         let label = MeetingMicSpeakerMapper.label(libraryID: "spk-anna", isMeVoice: { $0 == "spk-me" }, fallback: "Anna")
