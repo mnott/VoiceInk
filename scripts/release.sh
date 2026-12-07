@@ -15,7 +15,9 @@ DMG_BACKGROUND="$DMG_ASSET_DIR/background.tiff"
 DMG_VOLUME_ICON="$DMG_ASSET_DIR/volume-icon.icns"
 WHISPER_FRAMEWORK="${VOICEINK_WHISPER_FRAMEWORK:-$HOME/VoiceInk-Dependencies/whisper.cpp/build-apple/whisper.xcframework}"
 
-DEVELOPER_IDENTITY="${VOICEINK_DEVELOPER_IDENTITY:-Developer ID Application: Prakash Joshi (V6J6A3VWY2)}"
+# Empty means: resolve from the keychain by the team id in release/ExportOptions.plist.
+DEVELOPER_IDENTITY="${VOICEINK_DEVELOPER_IDENTITY:-}"
+PRINT_IDENTITY=0
 NOTARY_PROFILE="${VOICEINK_NOTARY_PROFILE:-VoiceInk-Notarization}"
 SPARKLE_ACCOUNT="${VOICEINK_SPARKLE_ACCOUNT:-VoiceInk}"
 RELEASE_BASE_URL="${VOICEINK_RELEASE_BASE_URL:-https://github.com/mnott/VoiceInk/releases/download}"
@@ -66,6 +68,7 @@ Options:
   --skip-notarization         Skip Apple submissions; useful for layout testing.
   --skip-appcast              Package and validate without generating an Appcast.
   --allow-dirty               Permit a dirty Git working tree.
+  --print-identity            Print the resolved signing identity and exit.
   -h, --help                  Show this help.
 
 Examples:
@@ -96,6 +99,25 @@ read_plist_value() {
 read_image_property() {
     sips -g "$2" "$1" 2>/dev/null | awk -F': ' -v property="$2" \
         '$1 ~ property { print $2; exit }'
+}
+
+# Sets DEVELOPER_IDENTITY (unless VOICEINK_DEVELOPER_IDENTITY overrides it) to the first
+# "Developer ID Application: ... (<TEAM>)" keychain identity whose team id matches
+# teamID in the export options.
+resolve_developer_identity() {
+    if [[ -n "$DEVELOPER_IDENTITY" ]]; then
+        security find-identity -v -p codesigning | grep -F "$DEVELOPER_IDENTITY" >/dev/null \
+            || fail "Developer ID signing identity is unavailable: $DEVELOPER_IDENTITY"
+        return
+    fi
+    local team_id
+    team_id="$(plutil -extract teamID raw "$EXPORT_OPTIONS" 2>/dev/null || true)"
+    [[ -n "$team_id" ]] || fail "teamID not found in $EXPORT_OPTIONS"
+    DEVELOPER_IDENTITY="$(security find-identity -v -p codesigning \
+        | sed -n 's/^[^"]*"\(Developer ID Application: .* ('"$team_id"')\)".*$/\1/p' \
+        | head -n 1)"
+    [[ -n "$DEVELOPER_IDENTITY" ]] \
+        || fail "Developer ID signing identity is unavailable: no 'Developer ID Application: ... ($team_id)' in the keychain"
 }
 
 find_sparkle_tools() {
@@ -169,6 +191,10 @@ while [[ $# -gt 0 ]]; do
             ALLOW_DIRTY=1
             shift
             ;;
+        --print-identity)
+            PRINT_IDENTITY=1
+            shift
+            ;;
         -h|--help)
             usage
             exit 0
@@ -178,6 +204,13 @@ while [[ $# -gt 0 ]]; do
             ;;
     esac
 done
+
+if [[ "$PRINT_IDENTITY" == "1" ]]; then
+    [[ -f "$EXPORT_OPTIONS" ]] || fail "Export options not found: $EXPORT_OPTIONS"
+    resolve_developer_identity
+    printf '%s\n' "$DEVELOPER_IDENTITY"
+    exit 0
+fi
 
 if [[ -n "$INPUT_APP" && -n "$INPUT_ARCHIVE" ]]; then
     fail "--app and --archive cannot be used together"
@@ -233,8 +266,7 @@ if [[ "$SKIP_APPCAST" == "0" ]]; then
     [[ -x "$SIGN_UPDATE" ]] || fail "Sparkle sign_update tool not found"
 fi
 
-security find-identity -v -p codesigning | grep -F "$DEVELOPER_IDENTITY" >/dev/null \
-    || fail "Developer ID signing identity is unavailable: $DEVELOPER_IDENTITY"
+resolve_developer_identity
 
 if [[ "$SKIP_NOTARIZATION" == "0" ]]; then
     log "Checking notarization credentials"
