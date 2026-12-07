@@ -1116,13 +1116,15 @@ struct SettingsBackupPinnedDestinationFieldsTests {
             openHistoryWindowShortcut: nil, quickAddToDictionaryShortcut: nil,
             primaryRecordingShortcutRawValue: nil, secondaryRecordingShortcutRawValue: nil,
             primaryRecordingShortcutModeRawValue: nil, secondaryRecordingShortcutModeRawValue: nil,
-            isMiddleClickToggleEnabled: nil, middleClickActivationDelay: nil, launchAtLoginEnabled: nil,
+            launchAtLoginEnabled: nil,
             isMenuBarOnly: nil, recorderType: nil, appAppearancePreference: nil, appLanguagePreference: nil,
             isTranscriptionCleanupEnabled: nil, transcriptionRetentionMinutes: nil, isAudioCleanupEnabled: nil,
             audioRetentionPeriod: nil, isSystemMuteEnabled: nil, isPauseMediaEnabled: nil,
             audioResumptionDelay: nil, isTextFormattingEnabled: nil, autoEnterAfterTranscription: true,
             appendTrailingSpace: false, isExperimentalFeaturesEnabled: nil, restoreClipboardAfterPaste: nil,
-            clipboardRestoreDelay: nil, pinDestinationShortcut: nil, pinnedDestinationEnterRules: rules,
+            clipboardRestoreDelay: nil, pasteMethod: nil, smartPunctuationEnabled: nil, finishAndSendKey: nil,
+            isAutoLearnDictionaryEnabled: nil, autoLearnMinimumCorrections: nil, autoLearnAIReviewMode: nil,
+            pinDestinationShortcut: nil, pinnedDestinationEnterRules: rules,
             highlightPinnedITermSession: true, pinnedITermTintColorHex: "112233FF",
             meetingCaptureShortcut: nil, meetingChunkShortcut: nil, nameSpeakerShortcut: nil,
             meetingCaptureShortcuts: nil, meetingChunkShortcuts: nil, nameSpeakerShortcuts: nil,
@@ -1408,6 +1410,7 @@ struct ShortcutStoreMultipleBindingsTests {
 
 // MARK: - Shortcuts: ShortcutRecorderModel cancel-notification contract
 
+@MainActor
 struct ShortcutRecorderModelCancelNotificationTests {
     // `.mode(UUID())` is scratch storage - see `ShortcutStoreMultipleBindingsTests.scratchAction()`.
     // `ShortcutRecorderModel` never touches the store here (no key event is ever fed to it), so
@@ -1544,13 +1547,15 @@ struct SettingsBackupMeetingShortcutFieldsTests {
             openHistoryWindowShortcut: nil, quickAddToDictionaryShortcut: nil,
             primaryRecordingShortcutRawValue: nil, secondaryRecordingShortcutRawValue: nil,
             primaryRecordingShortcutModeRawValue: nil, secondaryRecordingShortcutModeRawValue: nil,
-            isMiddleClickToggleEnabled: nil, middleClickActivationDelay: nil, launchAtLoginEnabled: nil,
+            launchAtLoginEnabled: nil,
             isMenuBarOnly: nil, recorderType: nil, appAppearancePreference: nil, appLanguagePreference: nil,
             isTranscriptionCleanupEnabled: nil, transcriptionRetentionMinutes: nil, isAudioCleanupEnabled: nil,
             audioRetentionPeriod: nil, isSystemMuteEnabled: nil, isPauseMediaEnabled: nil,
             audioResumptionDelay: nil, isTextFormattingEnabled: nil, autoEnterAfterTranscription: nil,
             appendTrailingSpace: nil, isExperimentalFeaturesEnabled: nil, restoreClipboardAfterPaste: nil,
-            clipboardRestoreDelay: nil, pinDestinationShortcut: nil, pinnedDestinationEnterRules: nil,
+            clipboardRestoreDelay: nil, pasteMethod: nil, smartPunctuationEnabled: nil, finishAndSendKey: nil,
+            isAutoLearnDictionaryEnabled: nil, autoLearnMinimumCorrections: nil, autoLearnAIReviewMode: nil,
+            pinDestinationShortcut: nil, pinnedDestinationEnterRules: nil,
             highlightPinnedITermSession: nil, pinnedITermTintColorHex: nil,
             meetingCaptureShortcut: meetingCaptureShortcut, meetingChunkShortcut: nil, nameSpeakerShortcut: nil,
             meetingCaptureShortcuts: meetingCaptureShortcuts, meetingChunkShortcuts: nil, nameSpeakerShortcuts: nil,
