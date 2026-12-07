@@ -1330,6 +1330,7 @@ struct MeetingAutoSendEvaluatorFrameResolutionTests {
 
 // MARK: - Shortcuts: multiple bindings per action, storage round trip and backward compatibility
 
+@MainActor
 struct ShortcutStoreMultipleBindingsTests {
     // A fresh UUID-parameterized `.mode` action per test is scratch storage that no real code
     // path (or `ShortcutValidator`'s conflict scan, which only walks known actions) ever looks
