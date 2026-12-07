@@ -1,3 +1,4 @@
+import AppKit
 import SwiftData
 import SwiftUI
 
@@ -50,7 +51,9 @@ struct HistoryTranscriptDetail: View {
     @State private var isShowingModes = false
     @State private var isShowingPrompts = false
     @State private var isIdentifyingSpeakers = false
-    @State private var unnamedSpeakerIDs: [String] = []
+    @State private var isBuildingSamples = false
+    /// Every distinct speaker id on the note (the sheet groups named ones by name).
+    @State private var speakerIDsForSheet: [String] = []
     @State private var showIdentifySpeakersSheet = false
     @ObservedObject private var speakerLibrary = SpeakerLibraryStore.shared
     /// One player shared by the transcript (span taps) and the player controls. Held in `@State`
@@ -497,7 +500,7 @@ struct HistoryTranscriptDetail: View {
     private func transcribeChip(title: LocalizedStringKey) -> some View {
         HStack(spacing: 6) {
             retranscribeChip(title: title)
-            if transcription.isMeetingRecording, audioURL != nil {
+            if let audioURL, isIdentifySpeakersAvailable(audioFileExists: FileManager.default.fileExists(atPath: audioURL.path)) {
                 JournalChip(
                     "Identify Speakers",
                     systemImage: "person.wave.2",
@@ -505,20 +508,60 @@ struct HistoryTranscriptDetail: View {
                 ) {
                     identifySpeakers()
                 }
-                .disabled(actions.isWorking || isIdentifyingSpeakers)
+                .disabled(actions.isWorking || isIdentifyingSpeakers || isBuildingSamples)
                 .help("Identify Speakers")
+            }
+            if let audioURL, let spans = transcription.meetingTurnSpans, !spans.isEmpty,
+                FileManager.default.fileExists(atPath: audioURL.path)
+            {
+                JournalChip(
+                    "Build Samples",
+                    systemImage: "text.badge.plus",
+                    isLoading: isBuildingSamples
+                ) {
+                    buildSamplesFromTranscript()
+                }
+                .disabled(actions.isWorking || isIdentifyingSpeakers || isBuildingSamples)
+                .help("Build Samples From This Transcript")
             }
         }
         .sheet(isPresented: $showIdentifySpeakersSheet) {
-            IdentifySpeakersSheet(unnamedIDs: unnamedSpeakerIDs, library: speakerLibrary)
+            IdentifySpeakersSheet(speakerIDs: speakerIDsForSheet, library: speakerLibrary)
         }
     }
 
-    /// Fork: (a) re-diarizes the record's system channel and extracts/matches fingerprints for any
+    /// Shared tail of both identify branches: saves the turns, then either reports nothing new or
+    /// opens `IdentifySpeakersSheet` over every speaker id on the note.
+    private func finishIdentify(turns: [MeetingTurnRecord]) {
+        let library = speakerLibrary
+        transcription.setMeetingTurns(
+            turns, nameForSpeakerID: { library.name(for: $0) }, meName: library.meVoice?.name)
+        try? modelContext.save()
+
+        let speakerIDs = Set(turns.compactMap(\.speakerID))
+        let unnamed = speakerIDs.filter { library.name(for: $0) == nil }
+        let identifiable = unnamed.filter { IdentifySpeakersSheet.hasPlayableSample(id: $0, library: library) }
+        isIdentifyingSpeakers = false
+        if identifiable.isEmpty {
+            NotificationManager.shared.showNotification(
+                title: String(localized: "No new voices to identify"), type: .success, duration: 1.5)
+        } else {
+            speakerIDsForSheet = speakerIDs.sorted()
+            showIdentifySpeakersSheet = true
+        }
+        onTranscriptionUpdated(transcription)
+    }
+
+    /// (a) re-diarizes the record's system channel and extracts/matches fingerprints for any
     /// voice that isn't identified yet, (b) auto-names/merges voices the library already
-    /// recognises, then (c) shows `IdentifySpeakersSheet` for whatever is left unnamed.
+    /// recognises, then (c) shows `IdentifySpeakersSheet` for whatever is left unnamed. Imported
+    /// (non-meeting) files take `identifyImportedSpeakers` instead.
     private func identifySpeakers() {
-        guard transcription.isMeetingRecording, let url = audioURL else { return }
+        guard let url = audioURL else { return }
+        guard transcription.isMeetingRecording else {
+            identifyImportedSpeakers(url)
+            return
+        }
         let existingTurns = transcription.meetingTurns ?? []
 
         isIdentifyingSpeakers = true
@@ -529,23 +572,77 @@ struct HistoryTranscriptDetail: View {
             let updatedTurns = await MeetingSpeakerIdentifier.rediarizeAndAssignSpeakers(
                 turns: existingTurns, systemChannel: channels.system, micChannel: channels.mic,
                 meetingID: meetingID, library: library)
+            await MainActor.run { finishIdentify(turns: updatedTurns) }
+        }
+    }
 
-            await MainActor.run {
-                // Keeps the turns, the rendered note and the tap spans in sync.
-                transcription.setMeetingTurns(
-                    updatedTurns, nameForSpeakerID: { library.name(for: $0) }, meName: library.meVoice?.name)
-                try? modelContext.save()
-
-                let unnamed = Set(updatedTurns.compactMap(\.speakerID)).filter { library.name(for: $0) == nil }
-                isIdentifyingSpeakers = false
-                if unnamed.isEmpty {
+    /// Speaker-identifies a plain imported recording: the meeting pipeline over its mono downmix
+    /// (see `AudioTranscriptionService.identifySpeakersInImportedAudio`).
+    private func identifyImportedSpeakers(_ url: URL) {
+        guard let mode = HistoryDetailActions.selectedMode,
+            let configuration = ModeRuntimeResolver.transcriptionConfiguration(
+                mode: mode, transcriptionModelManager: engine.transcriptionModelManager)
+        else {
+            NotificationManager.shared.showNotification(
+                title: String(localized: "No transcription model selected"), type: .error, duration: 3.0)
+            return
+        }
+        isIdentifyingSpeakers = true
+        let meetingID = transcription.id
+        let library = speakerLibrary
+        let service = AudioTranscriptionService(modelContext: modelContext, engine: engine)
+        Task {
+            do {
+                let turns = try await service.identifySpeakersInImportedAudio(
+                    from: url, using: configuration.model, previousTurns: transcription.meetingTurns,
+                    meetingID: meetingID, library: library)
+                await MainActor.run { finishIdentify(turns: turns) }
+            } catch {
+                await MainActor.run {
+                    isIdentifyingSpeakers = false
                     NotificationManager.shared.showNotification(
-                        title: String(localized: "No new voices to identify"), type: .success, duration: 1.5)
-                } else {
-                    unnamedSpeakerIDs = unnamed.sorted()
-                    showIdentifySpeakersSheet = true
+                        title: error.localizedDescription.isEmpty
+                            ? String(localized: "Speaker identification failed") : error.localizedDescription,
+                        type: .error, duration: 3.0)
                 }
-                onTranscriptionUpdated(transcription)
+            }
+        }
+    }
+
+    /// "Build Samples From This Transcript" (see `MeetingTranscriptSampleBuilder`): slices every
+    /// speaker's turns out of the note audio into enrollment samples and reports the tally.
+    private func buildSamplesFromTranscript() {
+        guard let url = audioURL, let spans = transcription.meetingTurnSpans, !spans.isEmpty else { return }
+        let library = speakerLibrary
+        let meetingID = transcription.id
+        isBuildingSamples = true
+        Task {
+            let report = await MeetingTranscriptSampleBuilder.buildSamples(
+                spans: spans, audioURL: url, library: library, meetingID: meetingID)
+            await MainActor.run {
+                isBuildingSamples = false
+                guard !report.speakers.isEmpty else {
+                    let message: String
+                    switch report.failure {
+                    case .audioUnreadable:
+                        message = String(localized: "The audio file is missing or could not be read")
+                    case .embedderUnavailable:
+                        message = String(localized: "The speaker-embedding model is unavailable")
+                    case .noTurnLongEnough, nil:
+                        message = String(localized: "No turn long enough (minimum 1.5 s) found for any speaker")
+                    }
+                    NotificationManager.shared.showNotification(title: message, type: .error, duration: 3.0)
+                    return
+                }
+                let lines = report.speakers.map { speaker in
+                    String(
+                        format: String(localized: "[%1$@:] %2$d clip(s), %3$.1f s"), speaker.label,
+                        speaker.clipsFiled, speaker.seconds)
+                }
+                let alert = NSAlert()
+                alert.messageText = String(localized: "Samples Built From Transcript")
+                alert.informativeText = lines.joined(separator: "\n")
+                alert.runModal()
             }
         }
     }
