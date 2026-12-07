@@ -228,13 +228,13 @@ struct HistoryView: View {
             .background(WindowAccessor { window in hostingWindow = window })
             .onAppear {
                 isViewCurrentlyVisible = true
-                installKeyMonitor()
+                installDeleteKeyMonitor()
                 loadModeOptions()
                 Task { await loadInitialContent() }
             }
             .onDisappear {
                 isViewCurrentlyVisible = false
-                removeKeyMonitor()
+                removeDeleteKeyMonitor()
             }
             .onChange(of: isShowingDeleted) { _, _ in
                 selectedTranscriptions.removeAll()
@@ -552,7 +552,7 @@ struct HistoryView: View {
     /// Delete / Forward Delete asks to delete the selection; Cmd-A selects every visible row.
     /// A window-level monitor, because clicking a row's checkbox moves AppKit focus away from any
     /// SwiftUI key handler on the list (see `HistoryDeleteKeyHandler`).
-    private func installKeyMonitor() {
+    private func installDeleteKeyMonitor() {
         guard deleteKeyMonitor == nil else { return }
         deleteKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             guard event.window != nil, event.window === hostingWindow, detailTranscription == nil else {
@@ -585,7 +585,7 @@ struct HistoryView: View {
         }
     }
 
-    private func removeKeyMonitor() {
+    private func removeDeleteKeyMonitor() {
         if let deleteKeyMonitor {
             NSEvent.removeMonitor(deleteKeyMonitor)
             self.deleteKeyMonitor = nil
