@@ -168,7 +168,7 @@ final class TranscriptionDelivery {
         // Same as paste: credit the app in front.
         let targetApp = Self.frontmostTargetApp()
         Task {
-            await runCustomCommand(command: command, commandText: commandText, finishAndSendKey: finishAndSendKey)
+            _ = await runCustomCommand(command: command, commandText: commandText, finishAndSendKey: finishAndSendKey)
         }
         return targetApp
     }
@@ -186,7 +186,7 @@ final class TranscriptionDelivery {
             forBundleIdentifier: bundleIdentifier, rules: PinnedDestinationEnterRulesManager.shared.rules)
     }
 
-    private func runCustomCommand(command: String, commandText: String, finishAndSendKey: FinishAndSendKey) async {
+    private func runCustomCommand(command: String, commandText: String, finishAndSendKey: FinishAndSendKey) async -> Bool {
         let startTime = Date()
         logger.notice("Custom command started")
 
@@ -221,8 +221,10 @@ final class TranscriptionDelivery {
                 try await Task.sleep(nanoseconds: 150_000_000)
                 CursorPaster.performSendKey(finishAndSendKey)
             }
+            return true
         } catch {
             notifyCustomCommandFailure(error, duration: Date().timeIntervalSince(startTime))
+            return false
         }
     }
 
@@ -255,18 +257,17 @@ final class TranscriptionDelivery {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
 
         let textToPaste = deliverableText(from: text)
-        let pastedText: String
-        if let rule {
-            pastedText = PinnedDestinationEnterRuleStore.deliveredText(
-                textToPaste, appendReturn: rule.appendReturn, appendSpace: rule.appendSpace)
-            sendKey = rule.appendReturn ? .enter : .none
-            if rule.sendInsertPrefix {
-                CursorPaster.performInsertModePrefix()
-                try? await Task.sleep(nanoseconds: UInt64(Self.insertModeSettleDelaySeconds * 1_000_000_000))
-            }
-        } else {
-            let appendSpace = UserDefaults.standard.bool(forKey: "AppendTrailingSpace")
-            pastedText = textToPaste + (appendSpace ? " " : "")
+        let decision = PinnedDestinationEnterRuleStore.deliveryDecision(
+            forRule: rule,
+            modeAutoSendKeyIsNone: requestedSendKey == .none,
+            globalAutoEnterAfterTranscription: UserDefaults.standard.bool(forKey: "AutoEnterAfterTranscription"),
+            globalAppendTrailingSpace: UserDefaults.standard.bool(forKey: "AppendTrailingSpace")
+        )
+        if rule != nil { sendKey = decision.submit ? .enter : .none }
+        let pastedText = textToPaste + (decision.appendSpace ? " " : "")
+        if decision.sendInsertPrefix {
+            CursorPaster.performInsertModePrefix()
+            try? await Task.sleep(nanoseconds: UInt64(Self.insertModeSettleDelaySeconds * 1_000_000_000))
         }
 
         // Read once, right before pasting: the app in front is the one receiving the text.
