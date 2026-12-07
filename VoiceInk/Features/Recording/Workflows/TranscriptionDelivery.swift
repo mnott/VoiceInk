@@ -35,7 +35,7 @@ final class TranscriptionDelivery {
 
         if PinnedDestinationManager.shared.pinned != nil {
             await deliverToPinnedDestination(request, actions: actions)
-            return
+            return nil
         }
 
         if request.isAssistantFollowUp {

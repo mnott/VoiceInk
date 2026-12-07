@@ -480,6 +480,9 @@ extension VoiceInkEngine {
                     aiService: aiService
                 )
             },
+            vocabularyPreparation: RecordingVocabularyPreparation(
+                savedVocabulary: CustomVocabularyService.shared.loadSavedVocabulary(from: modelContext)
+            ),
             outputConfiguration: {
                 ModeRuntimeResolver.outputConfiguration()
             },

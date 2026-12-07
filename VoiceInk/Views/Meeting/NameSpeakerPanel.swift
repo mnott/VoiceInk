@@ -154,7 +154,7 @@ struct NameSpeakerView: View {
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(AppTheme.Border.tint, lineWidth: 0.5)
+                .strokeBorder(AppTheme.Border.control, lineWidth: 0.5)
         )
         .onKeyPress(.escape) {
             onDismiss()
