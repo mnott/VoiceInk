@@ -181,7 +181,7 @@ private struct LocalBuildBadge: View {
     }
 
     var body: some View {
-        Text("LOCAL \(version)")
+        Text(verbatim: BuildStamp.decorate("LOCAL \(version)", stamp: BuildStamp.current))
             .font(.system(size: 10, weight: .heavy))
             .foregroundColor(.white)
             .padding(.horizontal, 6)

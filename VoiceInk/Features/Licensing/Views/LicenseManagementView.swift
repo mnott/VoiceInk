@@ -61,7 +61,7 @@ struct LicenseManagementView: View {
 
                     resourcesSection
 
-                    Text(String(format: String(localized: "Version %@ (%@)"), appVersion, appBuild))
+                    Text(String(format: String(localized: "Version %@ (%@)"), BuildStamp.decorate(appVersion, stamp: BuildStamp.current), appBuild))
                         .font(.subheadline)
                         .foregroundStyle(AppTheme.Text.muted)
                         .frame(maxWidth: .infinity)

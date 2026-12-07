@@ -218,7 +218,7 @@ struct MeetingInPersonOfflineProofTests {
         var lastObservedSlot = -1
         if let meIdentitySlot {
             micSpeakerTracker.embed = { _ in [Float(lastObservedSlot)] }
-            micSpeakerTracker.matchOrRegister = { embedding, _, _ in
+            micSpeakerTracker.matchOrRegister = { embedding, _, _, _ in
                 let slot = Int(embedding.first ?? -1)
                 if slot == meIdentitySlot {
                     isMeVoiceIDs.insert("spk-me")

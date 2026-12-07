@@ -17,6 +17,9 @@ final class Transcription {
     var text: String = ""
     /// The model's raw output; nil when processing changed nothing or for older transcriptions.
     var rawText: String?
+    /// User-given name for this entry, shown above the text preview when set. `nil` for every
+    /// pre-existing record, lightweight-migration safe the same way `isMeetingRecording` is.
+    var title: String?
     var enhancedText: String?
     var timestamp: Date = Date()
     var duration: TimeInterval = 0
@@ -43,6 +46,12 @@ final class Transcription {
     /// is rendered from this via `MeetingSpeakerTranscriptRenderer`, not edited directly, once it
     /// is present.
     var meetingTurnsData: Data?
+    /// JSON-encoded `[TurnSpan]` for a meeting recording - the character + seconds ranges that
+    /// make the rendered `text` tappable for playback (see
+    /// `MeetingSpeakerTranscriptRenderer.renderWithSpans`). `nil` for every non-meeting record
+    /// and for meeting records predating this field, lightweight-migration safe the same way
+    /// `meetingTurnsData` is; those notes render exactly as before, just without tap targets.
+    var meetingTurnSpansData: Data?
     /// Non-`nil` once the record has been moved to "Recently Deleted" - the record and its audio
     /// are kept (see `TranscriptionTrashService`) until it is restored or purged after
     /// `TranscriptionTrashService.retentionDays`. `nil` for every pre-existing record, lightweight-
@@ -52,6 +61,23 @@ final class Transcription {
     var meetingTurns: [MeetingTurnRecord]? {
         get { meetingTurnsData.flatMap { try? JSONDecoder().decode([MeetingTurnRecord].self, from: $0) } }
         set { meetingTurnsData = newValue.flatMap { try? JSONEncoder().encode($0) } }
+    }
+
+    var meetingTurnSpans: [TurnSpan]? {
+        get { meetingTurnSpansData.flatMap { try? JSONDecoder().decode([TurnSpan].self, from: $0) } }
+        set { meetingTurnSpansData = newValue.flatMap { try? JSONEncoder().encode($0) } }
+    }
+
+    /// The one way a meeting path writes the structured transcript: keeps the turns, the rendered
+    /// note and the tap spans in sync, so `text` and `meetingTurnSpans` always describe the same
+    /// rendering of `turns` (naming a voice re-renders both - see `SpeakerLibraryService`).
+    /// `meName` is the library's `isMe` voice's name (see
+    /// `MeetingSpeakerTranscriptRenderer.label`).
+    func setMeetingTurns(_ turns: [MeetingTurnRecord], nameForSpeakerID: (String) -> String?, meName: String? = nil) {
+        meetingTurns = turns
+        let rendered = MeetingSpeakerTranscriptRenderer.renderWithSpans(turns, nameForSpeakerID: nameForSpeakerID, meName: meName)
+        text = rendered.text
+        meetingTurnSpans = rendered.spans
     }
 
     init(

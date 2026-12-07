@@ -8,8 +8,13 @@ import Foundation
 /// its resolved name/session id (`fallback`) - exactly the "don't assume" behaviour the caller
 /// needs, with no extra branching required here.
 enum MeetingMicSpeakerMapper {
-    static func label(libraryID: String?, isMeVoice: (String) -> Bool, fallback: String) -> String {
+    /// `meName` is the user's own display name - `SpeakerLibraryStore.meDisplayName` at the engine
+    /// call sites, so a named "this is me" voice renders its name, not the generic "Me" (default).
+    static func label(
+        libraryID: String?, isMeVoice: (String) -> Bool, fallback: String,
+        meName: String = String(localized: "Me")
+    ) -> String {
         guard let libraryID, isMeVoice(libraryID) else { return fallback }
-        return String(localized: "Me")
+        return meName
     }
 }

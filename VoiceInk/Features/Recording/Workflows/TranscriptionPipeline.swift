@@ -340,6 +340,17 @@ class TranscriptionPipeline {
             return
         }
 
+        // Every recorder dictation routes through here; an empty one (no speech) is not History
+        // material. Failed/canceled ones returned or carry a non-completed status above.
+        if saveToHistory, pretranscribedText == nil,
+            transcription.transcriptionStatus == TranscriptionStatus.completed.rawValue,
+            (finalText ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        {
+            discardEmptyDictation(transcription, audioURL: audioURL)
+            if !assistant.isFollowUp { await onDismiss() }
+            return
+        }
+
         let targetApp = await delivery.deliver(
             TranscriptionDelivery.Request(
                 transcription: transcription,
@@ -361,6 +372,19 @@ class TranscriptionPipeline {
         )
 
         saveTranscriptionAndPostCompletion(targetApp: targetApp)
+    }
+
+    /// Drops the pending History row of an empty dictation: removes it from the context (the
+    /// History list refreshes on `.transcriptionDeleted`) and deletes its audio file.
+    func discardEmptyDictation(_ transcription: Transcription, audioURL: URL) {
+        modelContext.delete(transcription)
+        do {
+            try modelContext.save()
+        } catch {
+            logger.error("Failed to discard empty dictation: \(error, privacy: .public)")
+        }
+        try? FileManager.default.removeItem(at: audioURL)
+        NotificationCenter.default.post(name: .transcriptionDeleted, object: nil)
     }
 
     /// Raw model output gets the Whisper hallucination filter (strips junk like `[BLANK_AUDIO]`

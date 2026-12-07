@@ -240,7 +240,7 @@ struct MeetingHybridOfflineProofTests {
         var lastObservedSlot = -1
         if let meIdentitySlot {
             micTracker.embed = { _ in [Float(lastObservedSlot)] }
-            micTracker.matchOrRegister = { embedding, _, _ in
+            micTracker.matchOrRegister = { embedding, _, _, _ in
                 Int(embedding.first ?? -1) == meIdentitySlot ? ("zztest-me", nil) : ("zztest-mic-\(Int(embedding.first ?? -1))", nil)
             }
         }

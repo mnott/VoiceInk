@@ -11,7 +11,7 @@ private final class BackupOptions: NSObject {
     private let categoryButtons: [BackupCategory: NSButton]
 
     override init() {
-        self.view = NSView(frame: NSRect(x: 0, y: 0, width: 360, height: 188))
+        self.view = NSView(frame: NSRect(x: 0, y: 0, width: 360, height: 212))
         self.allButton = NSButton(radioButtonWithTitle: String(localized: "All"), target: nil, action: nil)
         self.individualButton = NSButton(
             radioButtonWithTitle: String(localized: "Individual categories"), target: nil, action: nil)
@@ -221,6 +221,10 @@ class ImportExportService {
                 forKey: PinnedDestinationSettingsKeys.sendMeetingChunksAutomatically)
         )
 
+        // The speaker library is deliberately NOT exported here anymore: it is its own
+        // clip-carrying backup now (Settings -> Audio -> Speakers, see `SpeakerLibraryBackup`).
+        // Imports of backups written before that change stay tolerated via
+        // `BackupImporter.importSpeakerLibrary`.
         let exportedSettings = BackupFile(
             version: currentSettingsVersion,
             customPrompts: enhancementService.customPrompts,

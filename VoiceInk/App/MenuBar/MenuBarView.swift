@@ -68,6 +68,17 @@ struct MenuBarView: View {
                 }
             }
 
+            // Fallback for when the pin hotkey is unavailable. A standard menu-bar menu does not
+            // activate VoiceInk, so the previously focused app is still frontmost when this runs.
+            Button(
+                (pinnedDestinationManager.pinned != nil
+                    ? String(localized: "Re-pin to Frontmost Window")
+                    : String(localized: "Pin Frontmost Window"))
+                    + meetingHotkeyHint(for: .pinDestination)
+            ) {
+                Task { await pinnedDestinationManager.toggle() }
+            }
+
             if engine.isMeetingCaptureActive, !engine.currentMeetingSpeakerLabel.isEmpty {
                 Divider()
 

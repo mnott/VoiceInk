@@ -13,6 +13,14 @@ enum SpeakerLibraryService {
         rerenderMeetings(referencing: [id], library: library, modelContext: modelContext)
     }
 
+    /// Flags `id` as "this is me" (exclusive - see `SpeakerLibraryStore.setIsMe`) and re-renders
+    /// every meeting referencing it, so a `[Me:]` paragraph that now resolves to the flagged
+    /// voice's name stays consistent through the same path as a rename.
+    static func setIsMe(id: String, isMe: Bool, library: SpeakerLibraryStore, modelContext: ModelContext) {
+        library.setIsMe(id: id, isMe: isMe)
+        rerenderMeetings(referencing: [id], library: library, modelContext: modelContext)
+    }
+
     /// What (if anything) a rename UI should persist once it reaches a commit point (Return
     /// pressed, or focus lost) - `nil` when `draft` doesn't actually differ from what's already
     /// stored. Exists so a rename field can gate `rename` (which re-renders every meeting that
@@ -46,11 +54,23 @@ enum SpeakerLibraryService {
     /// Deletes a voice from the library; every turn that referenced it reverts to the generic
     /// "Others" label rather than being left pointing at a dangling id.
     static func delete(id: String, library: SpeakerLibraryStore, modelContext: ModelContext) {
-        library.delete(id: id)
+        delete(ids: [id], library: library, modelContext: modelContext)
+    }
+
+    /// Bulk-deletes every unnamed, not-me voice (the Speakers pane's "Delete Unnamed" button);
+    /// every turn that referenced any of them reverts to "Others" like a single delete's.
+    static func deleteUnnamed(library: SpeakerLibraryStore, modelContext: ModelContext) {
+        delete(ids: library.deleteUnnamed(), library: library, modelContext: modelContext)
+    }
+
+    private static func delete(ids: [String], library: SpeakerLibraryStore, modelContext: ModelContext) {
+        guard !ids.isEmpty else { return }
+        for id in ids { library.delete(id: id) }
+        let idSet = Set(ids)
         for transcription in meetingRecordings(modelContext: modelContext) {
             guard var turns = transcription.meetingTurns else { continue }
             var changed = false
-            for index in turns.indices where turns[index].speakerID == id {
+            for index in turns.indices where turns[index].speakerID.map(idSet.contains) == true {
                 turns[index].speakerID = nil
                 changed = true
             }
@@ -83,8 +103,8 @@ enum SpeakerLibraryService {
     }
 
     private static func apply(_ turns: [MeetingTurnRecord], to transcription: Transcription, library: SpeakerLibraryStore) {
-        transcription.meetingTurns = turns
-        transcription.text = MeetingSpeakerTranscriptRenderer.render(turns) { library.name(for: $0) }
+        transcription.setMeetingTurns(
+            turns, nameForSpeakerID: { library.name(for: $0) }, meName: library.meVoice?.name)
     }
 
     private static func meetingRecordings(modelContext: ModelContext) -> [Transcription] {

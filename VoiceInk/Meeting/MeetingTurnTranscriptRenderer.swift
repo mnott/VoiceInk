@@ -43,8 +43,12 @@ enum MeetingTurnTranscriptRenderer {
     ///   callback doesn't resolve, e.g. `.me`, falls through to the default below. `nil` (the
     ///   default) keeps every slot's session id, e.g. for callers - mostly tests - with no live
     ///   session.
+    /// - Parameter meName: The user's own display name (`SpeakerLibraryStore.meDisplayName` at the
+    ///   engine call site) - a named "this is me" voice renders its name, not the generic "Me"
+    ///   (default).
     static func render(
-        _ turns: [TranscribedTurn], liveLabel: (MeetingTurnBuilder.Speaker) -> String? = { _ in nil }
+        _ turns: [TranscribedTurn], liveLabel: (MeetingTurnBuilder.Speaker) -> String? = { _ in nil },
+        meName: String = String(localized: "Me")
     ) -> String {
         var paragraphs: [(speaker: MeetingTurnBuilder.Speaker, texts: [String])] = []
         for turn in turns {
@@ -59,16 +63,17 @@ enum MeetingTurnTranscriptRenderer {
         }
 
         return paragraphs.map { paragraph -> String in
-            "[\(label(for: paragraph.speaker, liveLabel: liveLabel)):] \(paragraph.texts.joined(separator: " "))"
+            "[\(label(for: paragraph.speaker, liveLabel: liveLabel, meName: meName)):] \(paragraph.texts.joined(separator: " "))"
         }.joined(separator: "\n\n")
     }
 
     private static func label(
-        for speaker: MeetingTurnBuilder.Speaker, liveLabel: (MeetingTurnBuilder.Speaker) -> String?
+        for speaker: MeetingTurnBuilder.Speaker, liveLabel: (MeetingTurnBuilder.Speaker) -> String?,
+        meName: String
     ) -> String {
         if let live = liveLabel(speaker) { return live }
         switch speaker {
-        case .me: return String(localized: "Me")
+        case .me: return meName
         case .other(nil), .otherMic(nil): return String(localized: "Others")
         case .other(let index?), .otherMic(let index?): return String(format: "spk-%04x", index)
         }

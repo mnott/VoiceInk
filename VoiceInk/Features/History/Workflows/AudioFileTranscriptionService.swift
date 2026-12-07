@@ -43,10 +43,10 @@ class AudioTranscriptionService: ObservableObject {
         self.serviceRegistry = serviceRegistry
     }
 
-    /// The language/prompt context both re-transcription paths share, built from the same source
-    /// dictation uses (`ModeRuntimeResolver.transcriptionConfiguration`): the active mode's
-    /// `selectedLanguage`, validated for the model. The meeting path used to read
-    /// `TranscriptionRequestContext.currentDefaults` instead - the raw `UserDefaults
+    /// The language/prompt context the normal (non-meeting) re-transcription path uses, built
+    /// from the same source dictation uses (`ModeRuntimeResolver.transcriptionConfiguration`):
+    /// the active mode's `selectedLanguage`, validated for the model. The meeting path used to
+    /// read `TranscriptionRequestContext.currentDefaults` instead - the raw `UserDefaults
     /// "SelectedLanguage"` string with an `"auto"` fallback - so a fixed-language meeting
     /// re-transcribed with autodetect, its short noisy head coming out in random languages.
     static func retranscriptionRequestContext(
@@ -65,6 +65,17 @@ class AudioTranscriptionService: ObservableObject {
         )
     }
 
+    /// The meeting re-transcribe path always autodetects (`language: nil` - TranscriptionLanguage
+    /// Support/FluidAudio then autodetect per clip): an imported recording's speakers may mix
+    /// languages, and pinning the dictation mode's language onto it was the wrong default. Only
+    /// Whisper keeps the transcription prompt, exactly like the other path.
+    static func meetingRetranscriptionRequestContext(for model: any TranscriptionModel) -> TranscriptionRequestContext {
+        TranscriptionRequestContext(
+            language: nil,
+            prompt: model.provider == .whisper ? UserDefaults.standard.string(forKey: "TranscriptionPrompt") : nil
+        )
+    }
+
     /// Re-transcribes a meeting's continuous stereo recording using the same two-channel,
     /// speaker-labelled treatment as when the meeting's History record was first created
     /// (`MeetingRecordingTranscriber`), instead of downmixing it like a normal recording. AI
@@ -79,9 +90,7 @@ class AudioTranscriptionService: ObservableObject {
 
         await MainActor.run { isTranscribing = true }
 
-        let requestContext = Self.retranscriptionRequestContext(
-            for: model, mode: ModeManager.shared.currentEffectiveConfiguration,
-            vocabulary: CustomVocabularyService.shared.loadSavedVocabulary(from: modelContext))
+        let requestContext = Self.meetingRetranscriptionRequestContext(for: model)
         var turns = await MeetingRecordingTranscriber.transcribe(
             stereoURL: url,
             model: model,
@@ -126,8 +135,8 @@ class AudioTranscriptionService: ObservableObject {
             turns = await MeetingSpeakerIdentifier.assignSpeakers(
                 to: turns, systemChannel: channels.system, micChannel: channels.mic,
                 meetingID: newTranscription.id, library: library)
-            newTranscription.meetingTurns = turns
-            newTranscription.text = MeetingSpeakerTranscriptRenderer.render(turns) { library.name(for: $0) }
+            newTranscription.setMeetingTurns(
+                turns, nameForSpeakerID: { library.name(for: $0) }, meName: library.meVoice?.name)
         }
 
         modelContext.insert(newTranscription)
@@ -141,6 +150,88 @@ class AudioTranscriptionService: ObservableObject {
 
         await MainActor.run { isTranscribing = false }
         return AudioRetranscriptionResult(transcription: newTranscription, enhancementFailure: nil)
+    }
+
+    /// Speaker-identifies a plain imported recording (any format `AVAudioFile` reads - m4a/aac,
+    /// mp3, a mono wav, ...) that was not captured by Meeting Capture: decodes it to 16 kHz mono
+    /// via `MeetingRecordingTranscriber.systemOnlyStereoWAV` (the downmix lands on the meeting
+    /// pipeline's system/"Others" channel with a silent mic channel) and runs the exact same
+    /// chunked/VAD'd/diarized pipeline as a native meeting. Returns the labelled turns for the
+    /// caller to render via `MeetingSpeakerTranscriptRenderer` into its own record - unlike
+    /// `retranscribeMeetingAudio` nothing new is inserted. Language is always autodetect (see
+    /// `meetingRetranscriptionRequestContext`).
+    ///
+    /// An explicit "Identify Speakers" click is intent enough to diarize even when the Meeting
+    /// Capture setting is off, so the diarizer is passed straight through (which skips
+    /// `transcribe(stereoURL:...)`'s setting gate) - `nil` silently degrades to single-"Others"
+    /// labels, like every other caller.
+    ///
+    /// `previousTurns` already diarized (see `canReuseExistingTurns`) are reused as-is instead of
+    /// re-transcribing: re-running ASR only to throw its text away and carry the old text forward
+    /// (the old behavior) wastes CPU and, on any turn where the fresh pass returns no text,
+    /// silently degrades a good note.
+    func identifySpeakersInImportedAudio(
+        from url: URL, using model: any TranscriptionModel, previousTurns: [MeetingTurnRecord]? = nil,
+        meetingID: UUID, library: SpeakerLibraryStore
+    ) async throws -> [MeetingTurnRecord] {
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            throw TranscriptionError.noAudioFile
+        }
+
+        let stereoURL = try MeetingRecordingTranscriber.systemOnlyStereoWAV(from: url)
+        defer { try? FileManager.default.removeItem(at: stereoURL) }
+        let channels = (try? MeetingRecordingWriter.readChannels(from: stereoURL)) ?? (mic: [], system: [])
+
+        if Self.canReuseExistingTurns(previousTurns) {
+            let staleCleared = Self.strippingStaleSpeakerIDs(previousTurns!)
+            logger.notice("Identify: re-identifying \(staleCleared.count, privacy: .public) turns (stale ids cleared)")
+            return await MeetingSpeakerIdentifier.assignSpeakers(
+                to: staleCleared, systemChannel: channels.system, micChannel: channels.mic,
+                meetingID: meetingID, library: library)
+        }
+
+        // Same fallback as a meeting re-transcribed without a live session: the offline-profile
+        // diarizer, plain "[Others:]" labels when the model is unavailable.
+        let diarizer = await MeetingDiarizer.makeIfAvailable(config: MeetingDiarizationModels.offlineConfig)
+        var turns = await MeetingRecordingTranscriber.transcribe(
+            stereoURL: stereoURL, model: model,
+            requestContext: Self.meetingRetranscriptionRequestContext(for: model),
+            serviceRegistry: serviceRegistry, existingDiarizer: diarizer)
+        logger.notice("Identify: full pipeline (\(turns.count, privacy: .public) turns)")
+        for index in turns.indices {
+            turns[index].text = WordReplacementService.shared.applyReplacements(to: turns[index].text, using: modelContext)
+        }
+        if let previousTurns {
+            turns = MeetingSpeakerIdentifier.carryForwardSpeakerIDs(to: turns, from: previousTurns)
+        }
+
+        return await MeetingSpeakerIdentifier.assignSpeakers(
+            to: turns, systemChannel: channels.system, micChannel: channels.mic,
+            meetingID: meetingID, library: library)
+    }
+
+    /// Whether `previousTurns` are a good enough prior pass to reuse outright instead of
+    /// re-transcribing: non-empty, and at least one turn already carries a `diarizedKey` (ran
+    /// through diarization before) - the signal that this is a real diarized transcript, not an
+    /// undiarized/plain-downmix note where every turn is one big "Others" run and reusing it would
+    /// gain nothing over a fresh pass.
+    static func canReuseExistingTurns(_ turns: [MeetingTurnRecord]?) -> Bool {
+        guard let turns, !turns.isEmpty else { return false }
+        return turns.contains { $0.diarizedKey != nil }
+    }
+
+    /// Clears `speakerID` on every non-`isMe` turn so a reused prior pass re-enters
+    /// `assignSpeakers`' slot-building instead of being skipped by its no-op guard (a slot is only
+    /// rebuilt from turns with `speakerID == nil`) - without this, ids left over from a previous
+    /// identify run (including unmatched newborns or raw session ids) could never be re-matched
+    /// against the current library. `isMe` turns keep their id: `assignSpeakers` never touches them.
+    static func strippingStaleSpeakerIDs(_ turns: [MeetingTurnRecord]) -> [MeetingTurnRecord] {
+        turns.map { turn in
+            guard !turn.isMe else { return turn }
+            var cleared = turn
+            cleared.speakerID = nil
+            return cleared
+        }
     }
 
     func retranscribeAudio(from url: URL, using model: any TranscriptionModel, mode: ModeConfig? = nil) async throws

@@ -1,5 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
+import Foundation
+import SwiftData
 
 /// Modifier key held during a click on a history row or its checkbox.
 enum HistoryRowClickModifier {
@@ -54,6 +56,36 @@ enum HistorySelectionHelper {
     static func selectAll<Item: Hashable>(visibleItems: [Item]) -> Set<Item> {
         Set(visibleItems)
     }
+
+    /// A live (non-deleted), known-duration (> 0) transcription shorter than `maxDuration`, also
+    /// matching `searchText` when it isn't empty - used by "Select Shorter Than" to select every
+    /// matching entry, not just the ones currently paged into view.
+    static func selectShorterThanPredicate(maxDuration: TimeInterval, searchText: String) -> Predicate<Transcription> {
+        if searchText.isEmpty {
+            return #Predicate<Transcription> { transcription in
+                transcription.deletedAt == nil
+                    && transcription.duration > 0
+                    && transcription.duration < maxDuration
+            }
+        } else {
+            return #Predicate<Transcription> { transcription in
+                transcription.deletedAt == nil
+                    && transcription.duration > 0
+                    && transcription.duration < maxDuration
+                    && (transcription.text.localizedStandardContains(searchText)
+                        || (transcription.enhancedText?.localizedStandardContains(searchText) ?? false)
+                        || (transcription.title?.localizedStandardContains(searchText) ?? false))
+            }
+        }
+    }
+
+    /// Preset thresholds offered by "Select Shorter Than" (no custom-duration UI).
+    static let durationPresets: [(label: String, seconds: TimeInterval)] = [
+        (String(localized: "15 seconds"), 15),
+        (String(localized: "30 seconds"), 30),
+        (String(localized: "1 minute"), 60),
+        (String(localized: "5 minutes"), 300),
+    ]
 }
 
 /// Decides whether a Delete / Forward Delete key press should open the

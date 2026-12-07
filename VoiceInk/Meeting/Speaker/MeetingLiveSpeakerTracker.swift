@@ -75,9 +75,11 @@ struct MeetingLiveSpeakerState: Equatable {
     /// its library id once matched, else its provisional id.
     private func stableID(forSlot slot: Int) -> String? { libraryIDBySlot[slot] ?? provisionalIDBySlot[slot] }
 
-    func label(for speaker: LiveSpeaker) -> String {
+    /// `meName` is the user's own display name (`SpeakerLibraryStore.meDisplayName` at the engine
+    /// call sites) - a named "this is me" voice renders its name, not the generic "Me" (default).
+    func label(for speaker: LiveSpeaker, meName: String = String(localized: "Me")) -> String {
         switch speaker {
-        case .me: return String(localized: "Me")
+        case .me: return meName
         case .remote(let slot): return labelBySlot[slot] ?? stableID(forSlot: slot) ?? String(localized: "Others")
         }
     }
@@ -124,21 +126,37 @@ final class MeetingLiveSpeakerTracker: ObservableObject {
 
     private var pendingSamplesBySlot: [Int: [Int16]] = [:]
     private var enrollmentStartedForSlot: Set<Int> = []
+    /// Voices registered during the CURRENT meeting - a later match against one of these is the
+    /// same newborn speaker showing up again, so it keeps learning (see `matchOrRegister`'s match
+    /// branch) instead of being treated as an already-known voice. Cleared on `reset`.
+    private var bornThisMeeting: Set<String> = []
     /// The still-running match `Task` for a slot that has crossed the enrollment threshold but has
     /// no library match yet - removed once `applyMatch` resolves it. Lets `awaitBoundedMatches` find
     /// and wait on a match that started in an earlier chunk, not just one `observe` just started.
     private var inFlightMatchBySlot: [Int: Task<Void, Never>] = [:]
 
     var embed: ([Int16]) async -> [Float]? = { await MeetingSpeakerEmbedder.shared.embedding(for: $0) }
-    var matchOrRegister: ([Float], UUID, String?) async -> (id: String, name: String?) = {
-        embedding, meetingID, preferredID in
+    /// `lazy` (not a plain default value) so its production body can reach back into `bornThisMeeting`
+    /// via `self` - a plain stored-property initializer runs before `self` exists.
+    lazy var matchOrRegister: ([Float], UUID, String?, [Int16]?) async -> (id: String, name: String?) = {
+        [weak self] embedding, meetingID, preferredID, samples in
         let library = SpeakerLibraryStore.shared
         if let match = SpeakerMatching.bestMatch(for: embedding, in: library.voices) {
-            library.recordMatch(id: match.id, embedding: embedding, clipSamples: nil, meetingID: meetingID)
+            if self?.bornThisMeeting.contains(match.id) == true {
+                // A later match in THIS meeting against a voice born earlier in it - the same
+                // newborn speaker's presence keeps enriching it, the way the old learning call
+                // always did.
+                library.recordMatch(id: match.id, embedding: embedding, clipSamples: samples, meetingID: meetingID)
+            } else {
+                // Label-only - a voice from a prior meeting; learning it further is the deliberate
+                // paths' job (the "Name Speaker" hotkey below).
+                library.recordEncounter(id: match.id, distance: 1 - match.similarity, meetingID: meetingID)
+            }
             return (match.id, library.name(for: match.id))
         }
         let voice = library.registerVoice(
-            embedding: embedding, clipSamples: nil, meetingID: meetingID, preferredID: preferredID)
+            embedding: embedding, clipSamples: samples, meetingID: meetingID, preferredID: preferredID)
+        self?.bornThisMeeting.insert(voice.id)
         return (voice.id, voice.name)
     }
     /// Generates a slot's provisional id - overridable in tests for determinism. Production excludes
@@ -151,6 +169,7 @@ final class MeetingLiveSpeakerTracker: ObservableObject {
         pendingSamplesBySlot = [:]
         enrollmentStartedForSlot = []
         inFlightMatchBySlot = [:]
+        bornThisMeeting = []
     }
 
     /// Records a turn, first assigning a fresh remote slot its provisional id (see
@@ -183,7 +202,7 @@ final class MeetingLiveSpeakerTracker: ObservableObject {
         let task = Task { [weak self, embed, matchOrRegister] in
             defer { self?.inFlightMatchBySlot.removeValue(forKey: slot) }
             guard let self, let embedding = await embed(clip) else { return }
-            let (id, name) = await matchOrRegister(embedding, meetingID, preferredID)
+            let (id, name) = await matchOrRegister(embedding, meetingID, preferredID, clip)
             self.state.applyMatch(slot: slot, libraryID: id, name: name)
         }
         inFlightMatchBySlot[slot] = task
@@ -256,10 +275,11 @@ final class MeetingLiveSpeakerTracker: ObservableObject {
         } else if let existingID {
             targetID = existingID
         } else {
-            targetID = library.registerVoice(
+            let voice = library.registerVoice(
                 embedding: embedding ?? [], clipSamples: nil, meetingID: meetingID,
-                preferredID: state.provisionalID(forSlot: slot)
-            ).id
+                preferredID: state.provisionalID(forSlot: slot))
+            bornThisMeeting.insert(voice.id)
+            targetID = voice.id
         }
 
         if let embedding {
