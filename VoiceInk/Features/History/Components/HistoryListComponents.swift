@@ -128,7 +128,9 @@ enum HistoryFormat {
     }
 
     static func detailTitle(for transcription: Transcription) -> String {
-        transcription.modeName.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "Transcription")
+        transcription.title.flatMap { $0.isEmpty ? nil : $0 }
+            ?? transcription.modeName.flatMap { $0.isEmpty ? nil : $0 }
+            ?? String(localized: "Transcription")
     }
 
     static func detailSubtitle(for transcription: Transcription) -> String {

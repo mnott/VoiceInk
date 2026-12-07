@@ -77,11 +77,16 @@ final class QuickHistoryViewModel: ObservableObject {
 
         descriptor.fetchLimit = recentResultLimit
 
+        // Recently Deleted entries never show up here.
         if !query.isEmpty {
             descriptor.predicate = #Predicate<Transcription> {
-                $0.text.localizedStandardContains(query)
-                    || ($0.enhancedText?.localizedStandardContains(query) ?? false)
+                $0.deletedAt == nil
+                    && ($0.text.localizedStandardContains(query)
+                        || ($0.enhancedText?.localizedStandardContains(query) ?? false)
+                        || ($0.title?.localizedStandardContains(query) ?? false))
             }
+        } else {
+            descriptor.predicate = TranscriptionTrashService.visiblePredicate()
         }
 
         do {

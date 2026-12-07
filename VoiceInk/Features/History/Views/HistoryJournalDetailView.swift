@@ -53,6 +53,10 @@ struct HistoryTranscriptDetail: View {
     @State private var unnamedSpeakerIDs: [String] = []
     @State private var showIdentifySpeakersSheet = false
     @ObservedObject private var speakerLibrary = SpeakerLibraryStore.shared
+    /// One player shared by the transcript (span taps) and the player controls. Held in `@State`
+    /// rather than `@StateObject` so the whole detail doesn't re-render on every playback tick -
+    /// only the views that observe it do.
+    @State private var player = AudioPlayerManager()
 
     private var state: HistoryEntryState { transcription.historyEntryState }
     private var audioURL: URL? { transcription.availableHistoryAudioURL }
@@ -66,6 +70,13 @@ struct HistoryTranscriptDetail: View {
     /// Processed can fold away only when Enhanced follows; otherwise it holds the final text.
     private var canCollapseProcessing: Bool { enhancedText != nil }
     private var showsProcessedStep: Bool { hasProcessing && (showsProcessing || !canCollapseProcessing) }
+
+    /// A meeting note is tappable only when it carries spans AND the audio they point into still
+    /// exists - otherwise (old notes, deleted audio) it renders exactly as it always did.
+    private var playableSpans: [TurnSpan] {
+        guard audioURL != nil, let spans = transcription.meetingTurnSpans, !spans.isEmpty else { return [] }
+        return spans
+    }
 
     private var animation: Animation? {
         reduceMotion ? nil : .easeOut(duration: 0.16)
@@ -179,7 +190,7 @@ struct HistoryTranscriptDetail: View {
             }
         } content: {
             if let audioURL {
-                JournalAudioPlayer(url: audioURL)
+                JournalAudioPlayer(url: audioURL, player: player)
             } else {
                 Text("The audio for this recording wasn't kept.")
                     .font(.callout)
@@ -223,7 +234,7 @@ struct HistoryTranscriptDetail: View {
             ) {
                 EmptyView()
             } content: {
-                finalText(Text(transcription.text))
+                finalTranscript()
                 HStack(spacing: 6) {
                     transcribeChip(title: "Transcribe again")
                     if enhancedText == nil {
@@ -294,7 +305,7 @@ struct HistoryTranscriptDetail: View {
                 if showsProcessedChanges, let processedChanges {
                     TranscriptChangesView(changes: processedChanges, isFinal: isFinal)
                 } else if isFinal {
-                    finalText(Text(transcription.text))
+                    finalTranscript()
                 } else {
                     earlierText(Text(transcription.text), expanded: false)
                 }
@@ -385,6 +396,19 @@ struct HistoryTranscriptDetail: View {
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The transcript as the final text: a meeting note with spans becomes the follow-along,
+    /// tappable `MeetingTranscriptView` (speaker correction included); anything else is plain text.
+    @ViewBuilder
+    private func finalTranscript() -> some View {
+        let spans = playableSpans
+        if spans.isEmpty {
+            finalText(Text(transcription.text))
+        } else {
+            JournalMeetingTranscript(transcription: transcription, spans: spans, player: player)
+                .padding(.top, 2)
+        }
     }
 
     private func finalText(_ text: Text) -> some View {
@@ -507,8 +531,9 @@ struct HistoryTranscriptDetail: View {
                 meetingID: meetingID, library: library)
 
             await MainActor.run {
-                transcription.meetingTurns = updatedTurns
-                transcription.text = MeetingSpeakerTranscriptRenderer.render(updatedTurns) { library.name(for: $0) }
+                // Keeps the turns, the rendered note and the tap spans in sync.
+                transcription.setMeetingTurns(
+                    updatedTurns, nameForSpeakerID: { library.name(for: $0) }, meName: library.meVoice?.name)
                 try? modelContext.save()
 
                 let unnamed = Set(updatedTurns.compactMap(\.speakerID)).filter { library.name(for: $0) == nil }
@@ -812,9 +837,30 @@ private struct JournalPillButton: View {
 
 // MARK: - Audio
 
+/// The meeting transcript with the shared player observed here, so playback ticks re-render only
+/// this view (follow-along highlight), not the whole detail.
+private struct JournalMeetingTranscript: View {
+    let transcription: Transcription
+    let spans: [TurnSpan]
+    @ObservedObject var player: AudioPlayerManager
+    @Environment(\.modelContext) private var modelContext
+
+    var body: some View {
+        MeetingTranscriptView(
+            text: transcription.text,
+            spans: spans,
+            onSpanTap: { player.playSpan($0) },
+            player: player,
+            correction: MeetingSpeakerCorrection.Scope(
+                transcription: transcription, library: .shared, modelContext: modelContext)
+        )
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 private struct JournalAudioPlayer: View {
     let url: URL
-    @StateObject private var player = AudioPlayerManager()
+    @ObservedObject var player: AudioPlayerManager
 
     private var rateLabel: String {
         player.playbackRate == 1.0 ? "1×" : player.playbackRate == 1.5 ? "1.5×" : "2×"

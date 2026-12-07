@@ -1,3 +1,4 @@
+import SwiftData
 import SwiftUI
 
 struct HistoryInfoButton: View {
@@ -17,6 +18,14 @@ struct HistoryInfoButton: View {
 
 struct HistoryInfoPopover: View {
     let transcription: Transcription
+    @State private var titleInput: String
+    @FocusState private var isTitleFocused: Bool
+    @Environment(\.modelContext) private var modelContext
+
+    init(transcription: Transcription) {
+        self.transcription = transcription
+        _titleInput = State(initialValue: transcription.title ?? "")
+    }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showsRequest = false
@@ -46,6 +55,8 @@ struct HistoryInfoPopover: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            titleSection
+
             VStack(alignment: .leading, spacing: 8) {
                 sectionTitle("Details")
                 VStack(spacing: 0) {
@@ -62,6 +73,35 @@ struct HistoryInfoPopover: View {
         .frame(width: 340)
         .background(AppWindowBackground())
         .popoverAppAppearance()
+    }
+
+    // MARK: - Title
+
+    private var titleSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            sectionTitle("Title")
+            TextField("Untitled", text: $titleInput)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13, weight: .semibold))
+                .focused($isTitleFocused)
+                .onSubmit(commitTitle)
+                .onChange(of: isTitleFocused) { _, focused in
+                    if !focused { commitTitle() }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .appGroupedCard(cornerRadius: AppTheme.Radius.large)
+        }
+        .onDisappear(perform: commitTitle)
+    }
+
+    private func commitTitle() {
+        let trimmed = titleInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        titleInput = trimmed
+        let newTitle: String? = trimmed.isEmpty ? nil : trimmed
+        guard transcription.title != newTitle else { return }
+        transcription.title = newTitle
+        try? modelContext.save()
     }
 
     // MARK: - Details

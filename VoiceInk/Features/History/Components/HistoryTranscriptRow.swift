@@ -67,6 +67,9 @@ struct HistoryTranscriptRow: View {
     var onToggleCheck: (() -> Void)? = nil
     var onDelete: (() -> Void)? = nil
     var onPaste: (() -> Void)? = nil
+    /// Shift/Cmd-click on the row: range / toggle selection. Nil keeps a plain `onTap`.
+    var onSelectionClick: ((HistoryRowClickModifier) -> Void)? = nil
+    var onRename: (() -> Void)? = nil
     /// A single click. History and the Dashboard open the recording; Quick History highlights it.
     let onTap: () -> Void
     let onOpen: () -> Void
@@ -87,6 +90,10 @@ struct HistoryTranscriptRow: View {
             return (title, preview)
         }
         let rowLines = transcription.historyRowLines
+        // A user-given title leads the row; the text moves down to the preview line.
+        if let title = transcription.title, !title.isEmpty {
+            return (title, rowLines.enhanced.isEmpty ? rowLines.original : rowLines.enhanced)
+        }
         return (rowLines.original, rowLines.enhanced)
     }
 
@@ -149,7 +156,13 @@ struct HistoryTranscriptRow: View {
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture(perform: onTap)
+        .onTapGesture {
+            if let onSelectionClick, let modifier = HistoryRowClickModifier.current {
+                onSelectionClick(modifier)
+            } else {
+                onTap()
+            }
+        }
         .simultaneousGesture(
             TapGesture(count: 2).onEnded { onPaste?() },
             including: onPaste == nil ? .none : .all
@@ -160,6 +173,9 @@ struct HistoryTranscriptRow: View {
                 Button("Paste", action: onPaste)
             }
             Button("Copy", action: copy)
+            if let onRename {
+                Button("Rename…", action: onRename)
+            }
             if let onToggleCheck {
                 Button(isSelected ? "Deselect" : "Select", action: onToggleCheck)
             }
@@ -194,7 +210,13 @@ struct HistoryTranscriptRow: View {
     @ViewBuilder
     private var icon: some View {
         if let onToggleCheck {
-            Button(action: onToggleCheck) {
+            Button {
+                if let onSelectionClick, let modifier = HistoryRowClickModifier.current {
+                    onSelectionClick(modifier)
+                } else {
+                    onToggleCheck()
+                }
+            } label: {
                 iconContent
             }
             .buttonStyle(.plain)

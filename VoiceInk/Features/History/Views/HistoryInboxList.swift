@@ -9,9 +9,12 @@ struct HistoryInboxList: View {
     let isLoadingModes: Bool
     @Binding var selectedMode: String?
     let hasSearchQuery: Bool
+    var isShowingDeleted = false
     let onOpen: (Transcription) -> Void
     let onToggleCheck: (Transcription) -> Void
     let onDelete: (Transcription) -> Void
+    var onSelectionClick: ((Transcription, HistoryRowClickModifier) -> Void)? = nil
+    var onRename: ((Transcription) -> Void)? = nil
     let onLoadMore: () -> Void
 
     var body: some View {
@@ -27,7 +30,14 @@ struct HistoryInboxList: View {
                 }
 
                 if transcriptions.isEmpty && !isLoading {
-                    if hasSearchQuery || selectedMode != nil {
+                    if isShowingDeleted {
+                        AppEmptyState(
+                            systemImage: "trash",
+                            title: "Recently Deleted is empty",
+                            message: "Deleted items appear here for 30 days"
+                        )
+                        .padding(.vertical, 90)
+                    } else if hasSearchQuery || selectedMode != nil {
                         emptyMessage
                     } else {
                         HistoryFirstRunState()
@@ -46,6 +56,10 @@ struct HistoryInboxList: View {
                                 isSelecting: isSelecting,
                                 onToggleCheck: { onToggleCheck(transcription) },
                                 onDelete: { onDelete(transcription) },
+                                onSelectionClick: onSelectionClick.map { handler in
+                                    { modifier in handler(transcription, modifier) }
+                                },
+                                onRename: onRename.map { handler in { handler(transcription) } },
                                 onTap: { onOpen(transcription) },
                                 onOpen: { onOpen(transcription) }
                             )

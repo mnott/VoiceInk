@@ -1,3 +1,5 @@
+import AppKit
+import Carbon.HIToolbox
 import SwiftData
 import SwiftUI
 
@@ -13,7 +15,13 @@ struct HistoryView: View {
     @State private var detailTranscription: Transcription?
     @FocusState private var isSearchFocused: Bool
     @State private var selectedTranscriptions: Set<Transcription> = []
+    @State private var selectionAnchor: Transcription?
     @State private var showDeleteConfirmation = false
+    @State private var isShowingDeleted = false
+    @State private var showPermanentDeleteConfirmation = false
+    @State private var showEmptyConfirmation = false
+    @State private var hostingWindow: NSWindow?
+    @State private var deleteKeyMonitor: Any?
     @State private var pendingDeletion: Transcription?
     @State private var activePanel: HistoryPanel?
     @State private var displayedTranscriptions: [Transcription] = []
@@ -50,29 +58,39 @@ struct HistoryView: View {
             ]
         )
 
+        let showingDeleted = isShowingDeleted
         if !searchText.isEmpty {
             let query = searchText
             if let cursor {
                 let cursorTimestamp = cursor.timestamp
                 let cursorID = cursor.id
                 descriptor.predicate = #Predicate<Transcription> { transcription in
-                    (transcription.text.localizedStandardContains(query)
-                        || (transcription.enhancedText?.localizedStandardContains(query) ?? false))
+                    (transcription.deletedAt != nil) == showingDeleted
+                        && (transcription.text.localizedStandardContains(query)
+                            || (transcription.enhancedText?.localizedStandardContains(query) ?? false)
+                            || (transcription.title?.localizedStandardContains(query) ?? false))
                         && (transcription.timestamp < cursorTimestamp
                             || (transcription.timestamp == cursorTimestamp && transcription.id < cursorID))
                 }
             } else {
                 descriptor.predicate = #Predicate<Transcription> { transcription in
-                    transcription.text.localizedStandardContains(query)
-                        || (transcription.enhancedText?.localizedStandardContains(query) ?? false)
+                    (transcription.deletedAt != nil) == showingDeleted
+                        && (transcription.text.localizedStandardContains(query)
+                            || (transcription.enhancedText?.localizedStandardContains(query) ?? false)
+                            || (transcription.title?.localizedStandardContains(query) ?? false))
                 }
             }
         } else if let cursor {
             let cursorTimestamp = cursor.timestamp
             let cursorID = cursor.id
             descriptor.predicate = #Predicate<Transcription> { transcription in
-                transcription.timestamp < cursorTimestamp
-                    || (transcription.timestamp == cursorTimestamp && transcription.id < cursorID)
+                (transcription.deletedAt != nil) == showingDeleted
+                    && (transcription.timestamp < cursorTimestamp
+                        || (transcription.timestamp == cursorTimestamp && transcription.id < cursorID))
+            }
+        } else {
+            descriptor.predicate = #Predicate<Transcription> { transcription in
+                (transcription.deletedAt != nil) == showingDeleted
             }
         }
 
@@ -103,7 +121,7 @@ struct HistoryView: View {
         Task {
             let options = await Task.detached(priority: .utility) { () -> [HistoryModeOption]? in
                 let context = ModelContext(container)
-                var descriptor = FetchDescriptor<Transcription>()
+                var descriptor = FetchDescriptor<Transcription>(predicate: TranscriptionTrashService.visiblePredicate())
                 descriptor.propertiesToFetch = [\.modeName, \.modeEmoji]
                 guard let transcriptions = try? context.fetch(descriptor) else { return nil }
 
@@ -189,19 +207,43 @@ struct HistoryView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text(
-                    String(
-                        localized:
-                            "This action cannot be undone. Are you sure you want to delete \(selectedTranscriptions.count) items?"
-                    ))
+                Text(HistoryDeleteMessage.softDelete(count: selectedTranscriptions.count))
             }
+            .alert("Delete Permanently?", isPresented: $showPermanentDeleteConfirmation) {
+                Button("Delete Permanently", role: .destructive) {
+                    permanentlyDeleteSelectedTranscriptions()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(HistoryDeleteMessage.permanentDelete(count: selectedTranscriptions.count))
+            }
+            .alert("Empty Recently Deleted?", isPresented: $showEmptyConfirmation) {
+                Button("Empty", role: .destructive) {
+                    emptyRecentlyDeleted()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This action cannot be undone. All items in Recently Deleted will be permanently deleted.")
+            }
+            .background(WindowAccessor { window in hostingWindow = window })
             .onAppear {
                 isViewCurrentlyVisible = true
+                installKeyMonitor()
                 loadModeOptions()
                 Task { await loadInitialContent() }
             }
             .onDisappear {
                 isViewCurrentlyVisible = false
+                removeKeyMonitor()
+            }
+            .onChange(of: isShowingDeleted) { _, _ in
+                selectedTranscriptions.removeAll()
+                selectionAnchor = nil
+                activePanel = nil
+                Task {
+                    resetPagination()
+                    await loadInitialContent()
+                }
             }
             .onChange(of: navigation.historySettingsRequested, initial: true) { _, requested in
                 guard requested else { return }
@@ -253,16 +295,19 @@ struct HistoryView: View {
             isLoadingModes: !hasLoadedModes,
             selectedMode: $modeFilter,
             hasSearchQuery: !searchText.isEmpty,
+            isShowingDeleted: isShowingDeleted,
             onOpen: openDetail,
             onToggleCheck: toggleSelection,
             onDelete: { pendingDeletion = $0 },
+            onSelectionClick: handleSelectionClick,
+            onRename: openDetail,
             onLoadMore: { Task { await loadMoreContent() } }
         )
         .alert(
-            "Delete This Transcription?",
+            isShowingDeleted ? "Delete Permanently?" : "Delete This Transcription?",
             isPresented: Binding(get: { pendingDeletion != nil }, set: { if !$0 { pendingDeletion = nil } })
         ) {
-            Button("Delete", role: .destructive) {
+            Button(isShowingDeleted ? "Delete Permanently" : "Delete", role: .destructive) {
                 if let transcription = pendingDeletion {
                     deleteTranscription(transcription)
                 }
@@ -272,7 +317,10 @@ struct HistoryView: View {
                 pendingDeletion = nil
             }
         } message: {
-            Text("This action cannot be undone.")
+            Text(
+                isShowingDeleted
+                    ? HistoryDeleteMessage.permanentDelete(count: 1)
+                    : HistoryDeleteMessage.softDelete(count: 1))
         }
     }
 
@@ -317,6 +365,13 @@ struct HistoryView: View {
             isSearching: isLoading
         ) {
             Spacer()
+            GlassIconButton(
+                systemImage: isShowingDeleted ? "trash.fill" : "trash",
+                help: isShowingDeleted ? "Back to History" : "Recently Deleted",
+                isActive: isShowingDeleted
+            ) {
+                withAnimation { isShowingDeleted.toggle() }
+            }
             GlassIconButton(systemImage: "gearshape", help: "History settings", isActive: activePanel == .settings) {
                 activePanel = .settings
             }
@@ -332,17 +387,34 @@ struct HistoryView: View {
 
                 Spacer(minLength: 8)
 
-                GlassCommandButton("Analyze", systemImage: "chart.bar.xaxis") {
-                    activePanel = .analysis
-                }
+                if isShowingDeleted {
+                    GlassCommandButton("Restore", systemImage: "arrow.uturn.backward") {
+                        restoreSelectedTranscriptions()
+                    }
 
-                GlassCommandButton("Export", systemImage: "square.and.arrow.up") {
-                    exportService.exportTranscriptionsToCSV(transcriptions: Array(selectedTranscriptions))
-                }
+                    GlassCommandButton("Delete Permanently", systemImage: "trash", isDestructive: true) {
+                        showPermanentDeleteConfirmation = true
+                    }
+                } else {
+                    GlassCommandButton("Analyze", systemImage: "chart.bar.xaxis") {
+                        activePanel = .analysis
+                    }
 
-                GlassCommandButton("Delete", systemImage: "trash", isDestructive: true) {
-                    showDeleteConfirmation = true
+                    GlassCommandButton("Export", systemImage: "square.and.arrow.up") {
+                        exportService.exportTranscriptionsToCSV(transcriptions: Array(selectedTranscriptions))
+                    }
+
+                    GlassCommandButton("Delete", systemImage: "trash", isDestructive: true) {
+                        showDeleteConfirmation = true
+                    }
                 }
+            } else if isShowingDeleted {
+                Spacer(minLength: 8)
+
+                GlassCommandButton("Empty", systemImage: "trash.slash", isDestructive: true) {
+                    showEmptyConfirmation = true
+                }
+                .disabled(displayedTranscriptions.isEmpty)
             }
 
             if !allSelected {
@@ -356,6 +428,20 @@ struct HistoryView: View {
                 GlassCommandButton("Deselect All") {
                     selectedTranscriptions.removeAll()
                 }
+            }
+
+            if !isShowingDeleted {
+                Menu("Select Shorter Than") {
+                    ForEach(HistorySelectionHelper.durationPresets, id: \.seconds) { preset in
+                        Button(preset.label) {
+                            Task { await selectShorterThan(preset.seconds) }
+                        }
+                    }
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .font(.callout.weight(.semibold))
+                .foregroundStyle(AppTheme.Text.secondary)
             }
 
             if selectedTranscriptions.isEmpty {
@@ -441,70 +527,178 @@ struct HistoryView: View {
         } else {
             selectedTranscriptions.insert(transcription)
         }
+        selectionAnchor = transcription
     }
 
-    private func performDeletion(for transcription: Transcription) {
-        if let url = transcription.availableHistoryAudioURL {
-            do {
-                try FileManager.default.removeItem(at: url)
-            } catch {
-                print("Error deleting audio file: \(error.localizedDescription)")
-            }
-        }
+    /// Shift-click selects the range from the anchor, Cmd-click toggles a single row.
+    private func handleSelectionClick(_ transcription: Transcription, modifier: HistoryRowClickModifier) {
+        let result = HistorySelectionHelper.selection(
+            clicking: transcription,
+            in: displayedTranscriptions,
+            current: selectedTranscriptions,
+            anchor: selectionAnchor,
+            modifier: modifier
+        )
+        selectedTranscriptions = result.selection
+        selectionAnchor = result.anchor
+    }
 
+    private func selectAllVisibleTranscriptions() {
+        guard !displayedTranscriptions.isEmpty else { return }
+        selectedTranscriptions = HistorySelectionHelper.selectAll(visibleItems: displayedTranscriptions)
+        selectionAnchor = displayedTranscriptions.last
+    }
+
+    /// Delete / Forward Delete asks to delete the selection; Cmd-A selects every visible row.
+    /// A window-level monitor, because clicking a row's checkbox moves AppKit focus away from any
+    /// SwiftUI key handler on the list (see `HistoryDeleteKeyHandler`).
+    private func installKeyMonitor() {
+        guard deleteKeyMonitor == nil else { return }
+        deleteKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard event.window != nil, event.window === hostingWindow, detailTranscription == nil else {
+                return event
+            }
+            let isEditingText = hostingWindow?.firstResponder is NSText
+
+            if event.keyCode == UInt16(kVK_ANSI_A),
+                event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+                !isEditingText
+            {
+                selectAllVisibleTranscriptions()
+                return nil
+            }
+
+            guard
+                HistoryDeleteKeyHandler.shouldRequestDelete(
+                    keyCode: event.keyCode,
+                    hasSelection: !selectedTranscriptions.isEmpty,
+                    isEditingText: isEditingText
+                )
+            else { return event }
+
+            if isShowingDeleted {
+                showPermanentDeleteConfirmation = true
+            } else {
+                showDeleteConfirmation = true
+            }
+            return nil
+        }
+    }
+
+    private func removeKeyMonitor() {
+        if let deleteKeyMonitor {
+            NSEvent.removeMonitor(deleteKeyMonitor)
+            self.deleteKeyMonitor = nil
+        }
+    }
+
+    private func clearSelectionState(for transcription: Transcription) {
         if detailTranscription?.id == transcription.id {
             closeDetail()
         }
-
+        if selectionAnchor == transcription {
+            selectionAnchor = nil
+        }
         selectedTranscriptions.remove(transcription)
-        modelContext.delete(transcription)
+    }
+
+    private func performSoftDeletion(for transcription: Transcription) {
+        clearSelectionState(for: transcription)
+        TranscriptionTrashService.softDelete(transcription)
+    }
+
+    private func performRestore(for transcription: Transcription) {
+        clearSelectionState(for: transcription)
+        TranscriptionTrashService.restore(transcription)
+    }
+
+    private func performPermanentDeletion(for transcription: Transcription) {
+        clearSelectionState(for: transcription)
+        TranscriptionTrashService.permanentlyDelete(transcription, modelContext: modelContext)
+    }
+
+    private func saveAndReload() async {
+        do {
+            try modelContext.save()
+            NotificationCenter.default.post(name: .transcriptionDeleted, object: nil)
+            loadModeOptions()
+            await loadInitialContent()
+        } catch {
+            print("Error saving deletion: \(error.localizedDescription)")
+            await loadInitialContent()
+        }
     }
 
     private func deleteSelectedTranscriptions() {
         for transcription in selectedTranscriptions {
-            performDeletion(for: transcription)
+            performSoftDeletion(for: transcription)
         }
         selectedTranscriptions.removeAll()
 
+        Task { await saveAndReload() }
+    }
+
+    private func restoreSelectedTranscriptions() {
+        for transcription in selectedTranscriptions {
+            performRestore(for: transcription)
+        }
+        selectedTranscriptions.removeAll()
+
+        Task { await saveAndReload() }
+    }
+
+    private func permanentlyDeleteSelectedTranscriptions() {
+        for transcription in selectedTranscriptions {
+            performPermanentDeletion(for: transcription)
+        }
+        selectedTranscriptions.removeAll()
+
+        Task { await saveAndReload() }
+    }
+
+    private func emptyRecentlyDeleted() {
         Task {
             do {
-                try modelContext.save()
-                NotificationCenter.default.post(name: .transcriptionDeleted, object: nil)
-                loadModeOptions()
-                await loadInitialContent()
+                let descriptor = FetchDescriptor<Transcription>(predicate: TranscriptionTrashService.deletedPredicate())
+                let items = try modelContext.fetch(descriptor)
+                for transcription in items {
+                    performPermanentDeletion(for: transcription)
+                }
+                await saveAndReload()
             } catch {
-                print("Error saving deletion: \(error.localizedDescription)")
-                await loadInitialContent()
+                print("Error emptying Recently Deleted: \(error.localizedDescription)")
             }
         }
     }
 
+    /// Single-row delete from the row's context menu: soft in History, permanent in Recently Deleted.
     private func deleteTranscription(_ transcription: Transcription) {
-        performDeletion(for: transcription)
-
-        Task {
-            do {
-                try modelContext.save()
-                NotificationCenter.default.post(name: .transcriptionDeleted, object: nil)
-                loadModeOptions()
-                await loadInitialContent()
-            } catch {
-                print("Error saving deletion: \(error.localizedDescription)")
-                await loadInitialContent()
-            }
+        if isShowingDeleted {
+            performPermanentDeletion(for: transcription)
+        } else {
+            performSoftDeletion(for: transcription)
         }
+
+        Task { await saveAndReload() }
     }
 
     @MainActor
     private func selectAllTranscriptions() async {
         do {
             var allDescriptor = FetchDescriptor<Transcription>()
+            let showingDeleted = isShowingDeleted
 
             if !searchText.isEmpty {
                 let query = searchText
                 allDescriptor.predicate = #Predicate<Transcription> { transcription in
-                    transcription.text.localizedStandardContains(query)
-                        || (transcription.enhancedText?.localizedStandardContains(query) ?? false)
+                    (transcription.deletedAt != nil) == showingDeleted
+                        && (transcription.text.localizedStandardContains(query)
+                            || (transcription.enhancedText?.localizedStandardContains(query) ?? false)
+                            || (transcription.title?.localizedStandardContains(query) ?? false))
+                }
+            } else {
+                allDescriptor.predicate = #Predicate<Transcription> { transcription in
+                    (transcription.deletedAt != nil) == showingDeleted
                 }
             }
 
@@ -515,6 +709,21 @@ struct HistoryView: View {
             selectedTranscriptions.formUnion(allTranscriptions)
         } catch {
             print("Error selecting all transcriptions: \(error)")
+        }
+    }
+
+    /// Selects every live entry (not just the paged-in ones) shorter than `maxDuration`.
+    @MainActor
+    private func selectShorterThan(_ maxDuration: TimeInterval) async {
+        do {
+            var descriptor = FetchDescriptor<Transcription>(
+                predicate: HistorySelectionHelper.selectShorterThanPredicate(
+                    maxDuration: maxDuration, searchText: searchText)
+            )
+            descriptor.propertiesToFetch = [\.id]
+            selectedTranscriptions = Set(try modelContext.fetch(descriptor))
+        } catch {
+            print("Error selecting shorter-than transcriptions: \(error)")
         }
     }
 }
