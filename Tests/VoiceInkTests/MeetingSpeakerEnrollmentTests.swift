@@ -74,6 +74,7 @@ struct SpeakerEnrollmentPolicyTests {
     }
 }
 
+extension SharedSpeakerLibrarySuites {
 /// The store wiring: enrollment files land on disk, the budget evicts files, and the
 /// re-enrollment pass regenerates embeddings from clips. Runs against
 /// `SpeakerLibraryStore.shared` (private init) like every other library suite; voices use
@@ -506,7 +507,9 @@ struct SpeakerEnrollmentStoreTests {
         return guarded
     }
 }
+}
 
+extension SharedSpeakerLibrarySuites {
 /// The speaker-library file format (`SpeakerLibraryFile`) and its own backup: a single
 /// timestamped zip archive (`library.json` + `clips/*.wav`, via /usr/bin/zip and
 /// /usr/bin/unzip), with the legacy JSON + sidecar clips folder still accepted on import -
@@ -739,6 +742,7 @@ struct SpeakerLibraryBackupTests {
     ) {
         SpeakerLibraryBackup.merge(file: file, clipsDirectory: clipsDir, into: library)
     }
+}
 }
 
 /// The Identify Speakers sheet groups rows by voice NAME - named ids collapse into one row (all

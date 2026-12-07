@@ -5,6 +5,7 @@ import Testing
 
 @testable import VoiceInk
 
+extension SharedSpeakerLibrarySuites {
 /// Speaker identification for ANY imported file, not just native meeting recordings: the mono
 /// downmix entry (`MeetingRecordingTranscriber.systemOnlyStereoWAV`) must decode formats
 /// `MeetingRecordingWriter.ChannelReader` cannot read (m4a/aac, mono wav) into the writer's own
@@ -215,4 +216,5 @@ struct MeetingImportedAudioTests {
         #expect(!reused.compactMap(\.speakerID).isEmpty, "reuse must still assign speaker ids")
         trace("reuse pass: turns \(reused.count), speaker ids \(Set(reused.compactMap(\.speakerID)).count)")
     }
+}
 }

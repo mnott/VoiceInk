@@ -4,6 +4,7 @@ import Testing
 
 @testable import VoiceInk
 
+extension SharedSpeakerLibrarySuites {
 /// Regression tests for `MeetingRecordingWriter`'s RIFF/WAVE reading: the old readers hardcoded
 /// the writer's own 44-byte header, so a foreign wav carrying chunks before `data` (ffmpeg adds a
 /// 34-byte `LIST`) desynced both channels, and chunks after `data` leaked in as garbage frames.
@@ -295,4 +296,5 @@ struct MeetingWAVReaderTests {
         #expect(!labelled.isEmpty, "the meeting must produce turns")
         #expect(!transcript.isEmpty, "the meeting must produce a transcript")
     }
+}
 }

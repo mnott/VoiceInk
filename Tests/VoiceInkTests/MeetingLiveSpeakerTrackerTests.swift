@@ -178,6 +178,7 @@ struct LiveSessionIDBySlotTests {
 
 // MARK: - Live match state transitions (unmatched provisional id -> matched library name)
 
+extension SharedSpeakerLibrarySuites {
 @MainActor
 struct LiveSpeakerMatchStateTests {
     private func makeSamples(count: Int) -> [Int16] { [Int16](repeating: 100, count: count) }
@@ -347,6 +348,7 @@ struct LiveSpeakerMatchStateTests {
         #expect(tracker.state.libraryID(forSlot: 2) == newbornID, "the same newborn matched again")
         #expect(library.voice(for: newbornID)?.enrollmentClips.count == 2, "the enrichment match also filed a real clip")
     }
+}
 }
 
 /// A one-shot async gate a test can hold closed indefinitely (unlike a fixed `Task.sleep`, which

@@ -4,6 +4,7 @@ import Testing
 
 @testable import VoiceInk
 
+extension SharedSpeakerLibrarySuites {
 /// Per-paragraph speaker corrections (`MeetingSpeakerCorrection`): naming a voice from a span,
 /// moving exactly one turn to another speaker, and claiming a turn as "[Me:]" - each re-rendering
 /// the note through `Transcription.setMeetingTurns` (no span surgery) and, where the action is
@@ -374,4 +375,5 @@ struct MeetingSpeakerCorrectionTests {
         #expect(library.voice(for: sessionID) == nil, "nothing is registered without audio")
         #expect(transcription.text.contains("[\(sessionID):]"), "the note is untouched")
     }
+}
 }

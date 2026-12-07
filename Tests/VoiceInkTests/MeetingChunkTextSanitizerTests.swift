@@ -36,7 +36,7 @@ struct MeetingChunkTextSanitizerTests {
         let thisFile = URL(fileURLWithPath: #filePath)
         let pinnedDestinationManagerSource = thisFile
             .deletingLastPathComponent()
-            .appendingPathComponent("../VoiceInk/Pinning/PinnedDestinationManager.swift")
+            .appendingPathComponent("../../VoiceInk/Pinning/PinnedDestinationManager.swift")
             .standardizedFileURL
         let contents = try String(contentsOf: pinnedDestinationManagerSource, encoding: .utf8)
         #expect(!contents.contains("MeetingChunkTextSanitizer"))

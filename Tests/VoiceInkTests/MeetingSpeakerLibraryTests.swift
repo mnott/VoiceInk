@@ -234,6 +234,7 @@ struct SpeakerMatchingTests {
 
 // MARK: - Passive recognition must be label-only (see `SpeakerLibraryStore.recordEncounter`)
 
+extension SharedSpeakerLibrarySuites {
 /// A bare RECOGNITION of an already-known voice (offline "Identify Speakers", live capture
 /// matching) must never learn into the curated library - only a deliberate path (corrections,
 /// "Name Speaker", "Use As Sample", "Build Samples From This Transcript") does.
@@ -260,9 +261,11 @@ struct PassiveRecognitionIsLabelOnlyTests {
         #expect((updated?.lastHeard ?? .distantPast) >= voice.lastHeard)
     }
 }
+}
 
 // MARK: - Drift badge (see `SpeakerVoice.isDrifting`, `SpeakerLibraryStore.recordEncounter`/`clearDrift`)
 
+extension SharedSpeakerLibrarySuites {
 @MainActor
 struct SpeakerDriftBadgeTests {
     private let library = SpeakerLibraryStore.shared
@@ -341,9 +344,11 @@ struct SpeakerDriftBadgeTests {
         #expect(library.voice(for: id)?.isDrifting == false)
     }
 }
+}
 
 // MARK: - Per-clip removal (Settings -> Speakers sample audit, see `SpeakerLibraryStore.removeEnrollmentClip`)
 
+extension SharedSpeakerLibrarySuites {
 @MainActor
 struct SpeakerClipRemovalTests {
     private let library = SpeakerLibraryStore.shared
@@ -400,9 +405,11 @@ struct SpeakerClipRemovalTests {
         #expect(result?.enrollmentClips.map(\.fileName) == priorClips.map(\.fileName), "enrollment untouched")
     }
 }
+}
 
 // MARK: - "This is me" exclusivity (Settings -> Speakers toggle, see `SpeakerLibraryStore.setIsMe`)
 
+extension SharedSpeakerLibrarySuites {
 @MainActor
 struct SpeakerIsMeExclusivityTests {
     @Test func flaggingOneVoiceClearsEveryOtherAndUnflaggingLeavesNone() {
@@ -436,9 +443,11 @@ struct SpeakerIsMeExclusivityTests {
         #expect(library.meVoice == nil, "unflagging leaves no me voice")
     }
 }
+}
 
 // MARK: - One "me" display name everywhere (see `SpeakerLibraryStore.meDisplayName`)
 
+extension SharedSpeakerLibrarySuites {
 /// The user's own voice renders under ONE name everywhere: the stored note always used
 /// `meVoice?.name` (`MeetingSpeakerTranscriptRenderer`), while the live paths hardcoded "Me".
 /// All three live sites now receive `meDisplayName` from their engine call sites - these tests
@@ -519,6 +528,7 @@ struct MeDisplayNameTests {
         }
     }
 }
+}
 
 // MARK: - Resolving a diarized slot's id (pure decision rule behind `assignSpeakers`)
 
@@ -542,6 +552,7 @@ struct ResolvedSpeakerIDTests {
 
 // MARK: - assignSpeakers never collapses a diarized slot to "Others", even without an embedder
 
+extension SharedSpeakerLibrarySuites {
 @MainActor
 struct MeetingSpeakerIdentifierAssignmentTests {
     private func turn(diarizedSlot: Int, start: Int) -> MeetingTurnRecord {
@@ -637,6 +648,7 @@ struct MeetingSpeakerIdentifierAssignmentTests {
         #expect(existing?.enrollmentClips.isEmpty == true, "no clip filed")
         #expect(existing?.meetingIDs.contains(meetingID) == true, "encounter recorded")
     }
+}
 }
 
 // MARK: - Migration safety: the new optional field decodes as nil for existing records

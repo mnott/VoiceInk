@@ -25,6 +25,7 @@ private final class HybridStubTranscriptionServiceRegistry: TranscriptionService
     }
 }
 
+extension SharedSpeakerLibrarySuites {
 /// Hybrid-capture proof (see `MeetingCaptureModeDetector`): a session with a system tap open AND
 /// "Diarize Microphone" on must diarize BOTH channels in the same session - remote participants on
 /// the system channel, room speakers on the mic - and keep them apart all the way into the
@@ -348,4 +349,5 @@ struct MeetingHybridOfflineProofTests {
         }
         return overlapBySlot.max { $0.value < $1.value }?.key
     }
+}
 }

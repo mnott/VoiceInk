@@ -4,6 +4,7 @@ import Testing
 
 @testable import VoiceInk
 
+extension SharedSpeakerLibrarySuites {
 /// Clip OWNERSHIP across the paths that move voices around (merge, rename, library import): a
 /// voice's clip files end up listed only under its own id, or deleted together with it when a
 /// merge/deletion absorbs the voice - never under a different voice's id, and the survivor never
@@ -199,7 +200,9 @@ struct MeetingSpeakerClipOwnershipTests {
         #expect(survivingOriginals.count == SpeakerEnrollment.maxClips - 1, "exactly one weak clip was evicted")
     }
 }
+}
 
+extension SharedSpeakerLibrarySuites {
 /// "Build Samples From This Transcript" (`MeetingTranscriptSampleBuilder`): every distinct span
 /// label routes to one voice - "Me" to the flagged voice, a named label to a registered-and-named
 /// voice, a raw `spk-` id to a voice registered under it - the speaker's turns become enrollment
@@ -489,6 +492,7 @@ struct MeetingTranscriptSampleBuilderTests {
         #expect(report.speakers.isEmpty)
         #expect(report.failure == .embedderUnavailable)
     }
+}
 }
 
 struct BuildStampTests {

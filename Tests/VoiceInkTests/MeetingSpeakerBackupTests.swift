@@ -3,6 +3,7 @@ import Testing
 
 @testable import VoiceInk
 
+extension SharedSpeakerLibrarySuites {
 /// Speaker fingerprints in the Settings Export/Import: `SpeakerVoiceBackup` round-trips through
 /// `BackupFile` JSON (embeddings, not .wav clips), backups written before the section existed
 /// still decode, and the import MERGES into `SpeakerLibraryStore` instead of replacing it - a
@@ -134,4 +135,5 @@ struct MeetingSpeakerBackupTests {
         #expect(library.voice(for: importedID)?.isMe == true)
         #expect(library.voices.filter(\.isMe).map(\.id) == [importedID], "exactly one me voice after import")
     }
+}
 }
