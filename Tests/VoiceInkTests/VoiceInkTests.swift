@@ -1460,53 +1460,73 @@ struct ShortcutRecorderModelCancelNotificationTests {
     }
 }
 
-// MARK: - Shortcuts: any-of-several-bindings resolution (pure part of ShortcutMonitor)
+// MARK: - Shortcuts: any-of-several-bindings resolution (ShortcutMonitor with a fake event tap)
 
+private final class FakeShortcutEventTap: ShortcutEventTap, @unchecked Sendable {
+    var isValid: Bool { true }
+    var isEnabled: Bool { true }
+    func enable() {}
+    func stop() {}
+}
+
+private final class FakeShortcutEventTapHandlerBox: @unchecked Sendable {
+    var handler: (@Sendable (CGEventType, CGEvent) -> Bool)?
+}
+
+@MainActor
 struct ShortcutMonitorTransitionResolutionTests {
-    @Test func aKeyBindingTransitionsToKeyDownOnAMatchingPressWhenNotAlreadyDown() {
-        let shortcut = Shortcut.key(keyCode: 10, modifierFlags: [.command])
-        let transition = ShortcutMonitor.transitionForKeyShortcut(
-            shortcut, isDown: false, kind: .keyDown, keyCode: 10, modifierFlags: [.command])
-        #expect(transition == .keyDown)
-    }
+    @Test func twoBindingsOfOneActionEachDispatchKeyDownAndKeyUp() async throws {
+        let box = FakeShortcutEventTapHandlerBox()
+        let monitor = ShortcutMonitor(
+            owner: "test-multi-binding",
+            makeEventTap: { _, handler in
+                box.handler = handler
+                return FakeShortcutEventTap()
+            },
+            isKeyDown: { _ in false },
+            isShortcutPressed: { _ in false },
+            allowsInput: { true },
+            allowsDispatch: { true }
+        )
+        defer { monitor.stop() }
 
-    @Test func aKeyBindingTransitionsToKeyUpOnAMatchingRelease() {
-        let shortcut = Shortcut.key(keyCode: 10, modifierFlags: [.command])
-        let transition = ShortcutMonitor.transitionForKeyShortcut(
-            shortcut, isDown: true, kind: .keyUp, keyCode: 10, modifierFlags: [.command])
-        #expect(transition == .keyUp)
-    }
+        var downs: [ShortcutAction] = []
+        var ups: [ShortcutAction] = []
+        let action = ShortcutAction.pasteLastTranscription
+        let started = monitor.start(
+            shortcuts: [action: [
+                Shortcut.key(keyCode: 10, modifierFlags: [.command]),
+                Shortcut.key(keyCode: 11, modifierFlags: [.command]),
+            ]],
+            onShortcutDown: { action, _ in downs.append(action) },
+            onShortcutUp: { action, _ in ups.append(action) }
+        )
+        #expect(started)
+        let handler = try #require(box.handler)
 
-    @Test func aNonMatchingKeyEventIsIgnored() {
-        let shortcut = Shortcut.key(keyCode: 10, modifierFlags: [.command])
-        let transition = ShortcutMonitor.transitionForKeyShortcut(
-            shortcut, isDown: false, kind: .keyDown, keyCode: 11, modifierFlags: [.command])
-        #expect(transition == .none)
-    }
+        func send(_ keyCode: CGKeyCode, down: Bool) throws {
+            let event = try #require(CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: down))
+            event.flags = .maskCommand
+            let type: CGEventType = down ? .keyDown : .keyUp
+            _ = ShortcutEventTapThread.shared.performAndWait { handler(type, event) }
+        }
 
-    @Test func anyOneOfSeveralBindingsMatchingIsEnoughToTriggerTheAction() {
-        // Mirrors the monitor's per-binding loop: an action bound to both a keyboard combo and
-        // a modifier-only (mouse-friendly) combo only needs ONE of them to match an incoming
-        // event for the action to fire.
-        let keyboardBinding = Shortcut.key(keyCode: 10, modifierFlags: [.command])
-        let modifierBinding = Shortcut.modifierOnly(keyCode: nil, modifierFlags: [.control, .option])
+        func settle(until condition: () -> Bool) async {
+            for _ in 0..<200 where !condition() {
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+        }
 
-        // The incoming event only matches the modifier-only binding.
-        let keyboardTransition = ShortcutMonitor.transitionForKeyShortcut(
-            keyboardBinding, isDown: false, kind: .flagsChanged, keyCode: 0, modifierFlags: [.control, .option])
-        let modifierTransition = ShortcutMonitor.transitionForModifierOnlyShortcut(
-            modifierBinding, isDown: false, kind: .flagsChanged, keyCode: 0, modifierFlags: [.control, .option])
+        for keyCode: CGKeyCode in [10, 11] {
+            let expected = downs.count + 1
+            try send(keyCode, down: true)
+            await settle { downs.count >= expected }
+            try send(keyCode, down: false)
+            await settle { ups.count >= expected }
+        }
 
-        #expect(keyboardTransition == .none)
-        #expect(modifierTransition == .keyDown)
-        #expect([keyboardTransition, modifierTransition].contains(.keyDown))
-    }
-
-    @Test func modifierOnlyBindingReleasesWhenAHeldModifierIsDropped() {
-        let binding = Shortcut.modifierOnly(keyCode: nil, modifierFlags: [.control, .option])
-        let transition = ShortcutMonitor.transitionForModifierOnlyShortcut(
-            binding, isDown: true, kind: .flagsChanged, keyCode: 0, modifierFlags: [.control])
-        #expect(transition == .keyUp)
+        #expect(downs == [action, action])
+        #expect(ups == [action, action])
     }
 }
 
