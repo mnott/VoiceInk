@@ -40,10 +40,13 @@ struct SettingsView: View {
                 LabeledContent("Primary Shortcut") {
                     HStack(spacing: 6) {
                         shortcutModePicker(binding: $recordingShortcutManager.primaryRecordingShortcutMode)
-                        ShortcutRecorder(action: .primaryRecording) {
-                            recordingShortcutManager.primaryRecordingShortcut = .custom
-                            recordingShortcutManager.updateShortcutStatus()
-                        }
+                        ShortcutRecorder(
+                            action: .primaryRecording,
+                            onShortcutChanged: {
+                                recordingShortcutManager.primaryRecordingShortcut = .custom
+                                recordingShortcutManager.updateShortcutStatus()
+                            }
+                        )
                         .controlSize(.small)
                     }
                 }
@@ -53,10 +56,13 @@ struct SettingsView: View {
                     LabeledContent("Secondary Shortcut") {
                         HStack(spacing: 6) {
                             shortcutModePicker(binding: $recordingShortcutManager.secondaryRecordingShortcutMode)
-                            ShortcutRecorder(action: .secondaryRecording) {
-                                recordingShortcutManager.secondaryRecordingShortcut = .custom
-                                recordingShortcutManager.updateShortcutStatus()
-                            }
+                            ShortcutRecorder(
+                                action: .secondaryRecording,
+                                onShortcutChanged: {
+                                    recordingShortcutManager.secondaryRecordingShortcut = .custom
+                                    recordingShortcutManager.updateShortcutStatus()
+                                }
+                            )
                             .controlSize(.small)
                             Button {
                                 withAnimation { recordingShortcutManager.secondaryRecordingShortcut = .none }
@@ -94,25 +100,34 @@ struct SettingsView: View {
 
             SettingsSection("Additional Shortcuts") {
                 LabeledContent("Paste Last Transcription (Original)") {
-                    ShortcutRecorder(action: .pasteLastTranscription) {
-                        recordingShortcutManager.updateShortcutStatus()
-                    }
+                    ShortcutRecorder(
+                        action: .pasteLastTranscription,
+                        onShortcutChanged: {
+                            recordingShortcutManager.updateShortcutStatus()
+                        }
+                    )
                     .controlSize(.small)
                 }
                 .searchAnchor(.pasteLastOriginal)
 
                 LabeledContent("Paste Last Transcription (Enhanced)") {
-                    ShortcutRecorder(action: .pasteLastEnhancement) {
-                        recordingShortcutManager.updateShortcutStatus()
-                    }
+                    ShortcutRecorder(
+                        action: .pasteLastEnhancement,
+                        onShortcutChanged: {
+                            recordingShortcutManager.updateShortcutStatus()
+                        }
+                    )
                     .controlSize(.small)
                 }
                 .searchAnchor(.pasteLastEnhanced)
 
                 LabeledContent("Retry Last Transcription") {
-                    ShortcutRecorder(action: .retryLastTranscription) {
-                        recordingShortcutManager.updateShortcutStatus()
-                    }
+                    ShortcutRecorder(
+                        action: .retryLastTranscription,
+                        onShortcutChanged: {
+                            recordingShortcutManager.updateShortcutStatus()
+                        }
+                    )
                     .controlSize(.small)
                 }
                 .searchAnchor(.retryLastTranscription)

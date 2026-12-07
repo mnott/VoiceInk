@@ -123,19 +123,21 @@ final class RecorderPanelShortcutManager: ObservableObject {
         var shortcuts = ShortcutStore.shortcuts(for: ShortcutAction.recorderPanelStoredActions)
 
         if ShortcutStore.shortcut(for: .cancelRecorder) == nil {
-            shortcuts[.recorderPanelEscape] = .key(keyCode: UInt16(kVK_Escape), modifierFlags: [])
+            shortcuts[.recorderPanelEscape] = [.key(keyCode: UInt16(kVK_Escape), modifierFlags: [])]
         }
 
         if FinishAndSendSettings.selectedKey.isEnabled && recorderUIManager.isActivelyRecording {
-            shortcuts[.recorderPanelReturn] = .key(keyCode: UInt16(kVK_Return), modifierFlags: [])
+            shortcuts[.recorderPanelReturn] = [.key(keyCode: UInt16(kVK_Return), modifierFlags: [])]
         }
 
         if canUseModeShortcuts {
             for (index, keyCode) in Self.digitKeyCodes.enumerated() {
-                shortcuts[.recorderPanelMode(index)] = .key(
-                    keyCode: keyCode,
-                    modifierFlags: [.option]
-                )
+                shortcuts[.recorderPanelMode(index)] = [
+                    .key(
+                        keyCode: keyCode,
+                        modifierFlags: [.option]
+                    )
+                ]
             }
         }
 
@@ -143,8 +145,8 @@ final class RecorderPanelShortcutManager: ObservableObject {
         let reservedActions = [ShortcutAction.primaryRecording, .secondaryRecording]
             + ShortcutAction.globalUtilityActions
             + ModeManager.shared.enabledConfigurations.map { ShortcutAction.mode($0.id) }
-        let reservedShortcuts = Array(ShortcutStore.shortcuts(for: reservedActions).values)
-            + shortcuts.filter { $0.key != .cancelRecorder && $0.key != .recorderPanelEscape }.map(\.value)
+        let reservedShortcuts = Array(ShortcutStore.shortcuts(for: reservedActions).values.joined())
+            + shortcuts.filter { $0.key != .cancelRecorder && $0.key != .recorderPanelEscape }.values.joined()
 
         visibleRecorderMonitor.start(
             shortcuts: shortcuts,

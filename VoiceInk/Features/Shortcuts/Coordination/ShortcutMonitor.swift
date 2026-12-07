@@ -51,7 +51,7 @@ final class ShortcutMonitor {
 
     @discardableResult
     func start(
-        shortcuts: [ShortcutAction: Shortcut],
+        shortcuts: [ShortcutAction: [Shortcut]],
         interruptibleActions: Set<ShortcutAction> = [],
         standaloneModifierActions: Set<ShortcutAction> = [],
         reservedShortcuts: [Shortcut] = [],
@@ -136,7 +136,26 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
         var modifierFlagsAtPress: NSEvent.ModifierFlags = []
     }
 
-    private var shortcuts: [ShortcutAction: ShortcutState] = [:]
+    /// One monitored binding: an action may own several (0..n, see `ShortcutStore`); any of them
+    /// triggering dispatches for the action, and each keeps its own press state.
+    private struct ShortcutSlot: Hashable {
+        let action: ShortcutAction
+        let index: Int
+    }
+
+    private var shortcuts: [ShortcutSlot: ShortcutState] = [:]
+
+    private var monitoredActions: Set<ShortcutAction> {
+        Set(shortcuts.keys.map(\.action))
+    }
+
+    private func slots(for action: ShortcutAction) -> [ShortcutSlot] {
+        shortcuts.keys.filter { $0.action == action }.sorted { $0.index < $1.index }
+    }
+
+    private func bindings(for action: ShortcutAction) -> [Shortcut] {
+        slots(for: action).compactMap { shortcuts[$0]?.shortcut }
+    }
     private var pressedKeyCodes = Set<UInt16>()
     private var suppressedMouseButtons = Set<UInt16>()
     private var interruptibleActions: Set<ShortcutAction> = []
@@ -206,7 +225,7 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
 
     @discardableResult
     func start(
-        shortcuts: [ShortcutAction: Shortcut],
+        shortcuts: [ShortcutAction: [Shortcut]],
         interruptibleActions: Set<ShortcutAction> = [],
         standaloneModifierActions: Set<ShortcutAction> = [],
         reservedShortcuts: [Shortcut] = [],
@@ -218,21 +237,29 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
         onMissedRelease: (@MainActor (ShortcutAction) -> Void)? = nil,
         reason: String = "refresh"
     ) -> Bool {
+        let shortcuts = shortcuts.filter { !$0.value.isEmpty }
         guard !shortcuts.isEmpty else {
             stop(reason: reason)
             return true
         }
 
-        let changedActions = Set(self.shortcuts.keys).union(shortcuts.keys).filter { action in
-            self.shortcuts[action]?.shortcut != shortcuts[action]
+        let previousActions = monitoredActions
+        let changedActions = previousActions.union(shortcuts.keys).filter { action in
+            bindings(for: action) != (shortcuts[action] ?? [])
                 || self.interruptibleActions.contains(action) != interruptibleActions.contains(action)
                 || self.standaloneModifierActions.contains(action) != standaloneModifierActions.contains(action)
         }
-        resetShortcutStates(for: changedActions.intersection(self.shortcuts.keys))
+        resetShortcutStates(for: changedActions.intersection(previousActions))
+        let previousStates = self.shortcuts
         self.shortcuts = shortcuts.reduce(into: [:]) { result, entry in
-            result[entry.key] = self.shortcuts[entry.key] ?? ShortcutState(shortcut: entry.value)
+            for (index, shortcut) in entry.value.enumerated() {
+                let slot = ShortcutSlot(action: entry.key, index: index)
+                result[slot] = previousStates[slot] ?? ShortcutState(shortcut: shortcut)
+                if changedActions.contains(entry.key) {
+                    result[slot] = ShortcutState(shortcut: shortcut)
+                }
+            }
             if changedActions.contains(entry.key) {
-                result[entry.key] = ShortcutState(shortcut: entry.value)
                 advanceRevision(for: entry.key)
             }
         }
@@ -268,19 +295,21 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
     }
 
     func updateStandaloneModifierActions(_ actions: Set<ShortcutAction>) {
-        resetShortcutStates(for: standaloneModifierActions.symmetricDifference(actions).intersection(shortcuts.keys))
+        resetShortcutStates(for: standaloneModifierActions.symmetricDifference(actions).intersection(monitoredActions))
         standaloneModifierActions = actions
     }
 
     func resetShortcutStates(for actions: Set<ShortcutAction>) {
-        let monitoredActions = actions.intersection(shortcuts.keys)
-        guard !monitoredActions.isEmpty else { return }
-        for action in monitoredActions {
-            guard let state = shortcuts[action] else { continue }
-            shortcuts[action] = ShortcutState(shortcut: state.shortcut)
+        let resetActions = actions.intersection(monitoredActions)
+        guard !resetActions.isEmpty else { return }
+        for action in resetActions {
+            for slot in slots(for: action) {
+                guard let state = shortcuts[slot] else { continue }
+                shortcuts[slot] = ShortcutState(shortcut: state.shortcut)
+            }
             advanceRevision(for: action)
         }
-        notifyMonitoringReset(monitoredActions)
+        notifyMonitoringReset(resetActions)
     }
 
     private func advanceRevision(for action: ShortcutAction) {
@@ -314,7 +343,7 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
         recoveryTimer = nil
         eventTap?.stop()
         eventTap = nil
-        notifyMonitoringReset(Set(shortcuts.keys))
+        notifyMonitoringReset(monitoredActions)
 
         shortcuts = [:]
         actionRevisions = [:]
@@ -386,9 +415,14 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
         eventTap.enable()
         if inputAllowed {
             // Preserve shortcuts that are still physically held.
-            let releasedActions = Set(shortcuts.compactMap { action, state in
-                state.isDown && !state.requiresStandaloneRelease && isShortcutPressed(state.shortcut) ? nil : action
+            let heldActions = Set(shortcuts.compactMap { slot, state in
+                state.isDown && !state.requiresStandaloneRelease && isShortcutPressed(state.shortcut) ? slot.action : nil
             })
+            // Any binding not still physically held invalidates its action's whole press state.
+            let staleActions = Set(shortcuts.compactMap { slot, state in
+                state.isDown && !(state.requiresStandaloneRelease == false && isShortcutPressed(state.shortcut)) ? slot.action : nil
+            })
+            let releasedActions = monitoredActions.subtracting(heldActions).union(staleActions)
             resetShortcutStates(for: releasedActions)
             pressedKeyCodes = pressedKeyCodes.filter(isKeyDown)
             suppressedMouseButtons = Set(shortcuts.values.compactMap { state in
@@ -415,7 +449,7 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
         publishDispatchValidity()
         eventTap?.stop()
         eventTap = nil
-        resetShortcutStates(for: Set(shortcuts.keys))
+        resetShortcutStates(for: monitoredActions)
         pressedKeyCodes.removeAll()
         suppressedMouseButtons.removeAll()
         ShortcutDiagnostics.notice("tap owner=\(owner) result=rebuilding reason=\(reason)")
@@ -456,7 +490,7 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
         let modifierFlags = NSEvent.ModifierFlags(rawValue: UInt(event.flags.rawValue))
         let isAutoRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
         let inputAllowed = observeInputPolicy()
-        let relevantActions = shortcuts.filter { _, state in
+        let relevantActions = Set(shortcuts.filter { _, state in
             switch state.shortcut.kind {
             case .key:
                 return (eventKind == .keyDown || eventKind == .keyUp) && state.shortcut.keyCode == inputCode
@@ -465,7 +499,7 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
             case .modifierOnly:
                 return eventKind == .flagsChanged && (state.shortcut.keyCode == inputCode || state.shortcut.keyCode == UInt16.max)
             }
-        }.keys.map(\.storageName).sorted().joined(separator: ",")
+        }.keys.map(\.action.storageName)).sorted().joined(separator: ",")
         if !relevantActions.isEmpty, !isAutoRepeat {
             ShortcutDiagnostics.notice("input owner=\(owner) generation=\(generation) event=\(eventKind) code=\(inputCode) flags=0x\(String(modifierFlags.rawValue, radix: 16)) repeat=false timestamp=\(event.timestamp) sourcePID=\(event.getIntegerValueField(.eventSourceUnixProcessID)) actions=\(relevantActions) pressed=\(pressedActionSummary) inputAllowed=\(inputAllowed) capture=\(ShortcutDiagnostics.captureSummary)")
         }
@@ -492,7 +526,7 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
             ShortcutDiagnostics.notice("monitor owner=\(owner) result=release-reset pressed=\(pressedActionSummary)")
         }
         // Clear unresolved presses without firing release actions.
-        resetShortcutStates(for: Set(shortcuts.keys))
+        resetShortcutStates(for: monitoredActions)
         pressedKeyCodes.removeAll()
         suppressedMouseButtons.removeAll()
     }
@@ -532,8 +566,9 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
             handleShortcutInterruptions(keyCode: inputCode, eventTime: eventTime)
         }
 
-        for action in Array(shortcuts.keys) {
-            guard var state = shortcuts[action] else {
+        for slot in Array(shortcuts.keys) {
+            let action = slot.action
+            guard var state = shortcuts[slot] else {
                 continue
             }
 
@@ -558,7 +593,7 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
                     recoveredPresses += 1
                     ShortcutDiagnostics.warning("recovery owner=\(owner) action=\(action.storageName) reason=fresh-down-without-up heldSeconds=\(String(format: "%.3f", eventTime - (state.pressedAt ?? eventTime)))")
                     state = ShortcutState(shortcut: state.shortcut)
-                    shortcuts[action] = state
+                    shortcuts[slot] = state
                     recoveredMissedRelease = true
                 }
             } else if kind == .mouseDown, state.shortcut.kind == .mouseButton,
@@ -567,7 +602,7 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
                 // A new mouse-down is a fresh click.
                 recoveredPresses += 1
                 state = ShortcutState(shortcut: state.shortcut)
-                shortcuts[action] = state
+                shortcuts[slot] = state
                 recoveredMissedRelease = true
             } else if kind == .flagsChanged, state.shortcut.isModifierOnly, state.isDown,
                 (inputCode == state.shortcut.keyCode
@@ -581,7 +616,7 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
                 recoveredPresses += 1
                 ShortcutDiagnostics.warning("recovery owner=\(owner) action=\(action.storageName) reason=fresh-modifier-down-without-up")
                 state = ShortcutState(shortcut: state.shortcut)
-                shortcuts[action] = state
+                shortcuts[slot] = state
                 recoveredMissedRelease = true
             }
 
@@ -604,7 +639,7 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
 
             if state.shortcut.isModifierOnly {
                 handleModifierOnlyShortcut(
-                    action: action,
+                    slot: slot,
                     state: state,
                     kind: kind,
                     keyCode: inputCode,
@@ -659,7 +694,7 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
                 state.isDown = true
                 state.pressedAt = eventTime
                 state.isInterrupted = false
-                shortcuts[action] = state
+                shortcuts[slot] = state
                 if state.shortcut.kind == .mouseButton {
                     suppressedMouseButtons.insert(inputCode)
                 }
@@ -669,7 +704,7 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
                 state.isDown = false
                 state.pressedAt = nil
                 state.isInterrupted = false
-                shortcuts[action] = state
+                shortcuts[slot] = state
                 if kind != .flagsChanged {
                     shouldSuppress = true
                 }
@@ -813,7 +848,7 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
     }
 
     private func handleModifierOnlyShortcut(
-        action: ShortcutAction,
+        slot: ShortcutSlot,
         state: ShortcutState,
         kind: EventKind,
         keyCode: UInt16,
@@ -822,6 +857,7 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
         recoveredMissedRelease: Bool
     ) {
         var state = state
+        let action = slot.action
 
         guard kind == .flagsChanged else {
             return
@@ -840,7 +876,7 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
                 state.isInterrupted = false
                 state.requiresStandaloneRelease = false
                 state.recoveredMissedRelease = false
-                shortcuts[action] = state
+                shortcuts[slot] = state
                 if shouldTrigger, let pressedAt {
                     dispatchShortcutDown(for: action, eventTime: pressedAt, recoveredMissedRelease: recoveredPress)
                     dispatchShortcutUp(for: action, eventTime: eventTime)
@@ -866,7 +902,7 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
                 pressedKeyCodes = pressedKeyCodes.filter(isKeyDown)
             }
             state.isInterrupted = state.requiresStandaloneRelease && !pressedKeyCodes.isEmpty
-            shortcuts[action] = state
+            shortcuts[slot] = state
             if !state.requiresStandaloneRelease {
                 dispatchShortcutDown(for: action, eventTime: eventTime, recoveredMissedRelease: recoveredMissedRelease)
             }
@@ -893,8 +929,8 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
             return
         }
 
-        for action in Array(shortcuts.keys) {
-            guard var state = shortcuts[action],
+        for slot in Array(shortcuts.keys) {
+            guard var state = shortcuts[slot],
                 state.isDown,
                 state.requiresStandaloneRelease,
                 !state.isInterrupted
@@ -909,7 +945,7 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
                 )
             if !isReleaseEvent {
                 state.isInterrupted = true
-                shortcuts[action] = state
+                shortcuts[slot] = state
             }
         }
     }
@@ -920,7 +956,7 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
         }
 
         for action in standaloneModifierActions {
-            guard shortcuts[action]?.shortcut.isModifierOnly == true else { continue }
+            guard bindings(for: action).contains(where: \.isModifierOnly) else { continue }
             guard let callback = onStandaloneModifierChord else { continue }
             let validity = dispatchValidity
             let queuedGeneration = generation
@@ -935,19 +971,21 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
         }
 
         for action in interruptibleActions {
-            guard var state = shortcuts[action],
-                state.isDown,
-                !state.isInterrupted,
-                let pressedAt = state.pressedAt,
-                eventTime - pressedAt <= Self.shortcutInterruptionWindow,
-                state.shortcut.isInterruptedByAdditionalKeyDown(keyCode: keyCode)
-            else {
-                continue
-            }
+            for slot in slots(for: action) {
+                guard var state = shortcuts[slot],
+                    state.isDown,
+                    !state.isInterrupted,
+                    let pressedAt = state.pressedAt,
+                    eventTime - pressedAt <= Self.shortcutInterruptionWindow,
+                    state.shortcut.isInterruptedByAdditionalKeyDown(keyCode: keyCode)
+                else {
+                    continue
+                }
 
-            state.isInterrupted = true
-            shortcuts[action] = state
-            dispatchShortcutInterrupted(for: action, eventTime: pressedAt)
+                state.isInterrupted = true
+                shortcuts[slot] = state
+                dispatchShortcutInterrupted(for: action, eventTime: pressedAt)
+            }
         }
     }
 
@@ -1001,7 +1039,7 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
     }
 
     private var shortcutSummary: String {
-        shortcuts.map { "\($0.key.storageName):\($0.value.shortcut.diagnosticDescription)" }.sorted().joined(separator: ";")
+        shortcuts.map { "\($0.key.action.storageName)#\($0.key.index):\($0.value.shortcut.diagnosticDescription)" }.sorted().joined(separator: ";")
     }
 
     private var reservedShortcutSummary: String {
@@ -1010,7 +1048,7 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
     }
 
     private var pressedActionSummary: String {
-        let actions = shortcuts.filter { $0.value.isDown }.keys.map(\.storageName).sorted()
+        let actions = Set(shortcuts.filter { $0.value.isDown }.keys.map(\.action.storageName)).sorted()
         return actions.isEmpty ? "none" : actions.joined(separator: ",")
     }
 
@@ -1019,7 +1057,8 @@ private final class ShortcutMonitorWorker: @unchecked Sendable {
         func age(_ time: TimeInterval?) -> String {
             time.map { String(format: "%.1f", max(0, now - $0)) } ?? "never"
         }
-        let pressedSnapshots = shortcuts.filter { $0.value.isDown }.map { action, state in
+        let pressedSnapshots = shortcuts.filter { $0.value.isDown }.map { slot, state in
+            let action = slot.action
             let sessionDown = state.shortcut.kind == .key ? isKeyDown(state.shortcut.keyCode) : state.shortcut.isCurrentlyPressed
             return "\(action.storageName):sessionDown=\(sessionDown)"
         }.sorted().joined(separator: ";")

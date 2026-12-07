@@ -112,7 +112,7 @@ class RecordingShortcutManager: ObservableObject {
                 engine.recordingState
             },
             isShortcutHeld: { action in
-                ShortcutStore.shortcut(for: action)?.isCurrentlyPressed == true
+                ShortcutStore.shortcuts(for: action).contains { $0.isCurrentlyPressed }
             },
             finishHeldRecording: {
                 recorderUIManager.finishHeldShortcutRecording()
@@ -182,12 +182,12 @@ class RecordingShortcutManager: ObservableObject {
         var interruptibleRecordingActions = Set<ShortcutAction>()
 
         if let primaryShortcut {
-            shortcuts[.primaryRecording] = primaryShortcut
+            shortcuts[.primaryRecording] = [primaryShortcut]
             interruptibleRecordingActions.insert(.primaryRecording)
         }
 
         if let secondaryShortcut {
-            shortcuts[.secondaryRecording] = secondaryShortcut
+            shortcuts[.secondaryRecording] = [secondaryShortcut]
             interruptibleRecordingActions.insert(.secondaryRecording)
         }
 
@@ -496,7 +496,8 @@ final class RecordingShortcutModeHandler {
 
         stateRevision &+= 1
         isShortcutPressed = true
-        let shortcut = canHandleShortcutAction() ? ShortcutStore.shortcut(for: action) : nil
+        let bindings = canHandleShortcutAction() ? ShortcutStore.shortcuts(for: action) : []
+        let shortcut = bindings.first(where: { $0.isCurrentlyPressed }) ?? bindings.first
         heldShortcut.withLock { $0 = shortcut }
         activeRecordingShortcutAction = action
         activeRecordingShortcutMode = mode
