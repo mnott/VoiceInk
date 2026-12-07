@@ -49,6 +49,22 @@ Known moves so far (v1.71 → v2.1):
 | PowerMode | Modes (`VoiceInk/Modes/`) |
 | `isAutoSendEnabled: Bool` | `autoSendKey: AutoSendKey` enum |
 
+
+### Silent drops after a rebase
+
+A rebase onto a restructured upstream can SILENTLY drop fork edits without any
+conflict (2026-12 upgrade: history views kept 14% of fork lines, AudioPlayerView
+24%, shortcuts 20-25%, delivery 48%). After every rebase run:
+
+```shell
+scripts/fork-retention.sh <old-merge-base> <old-fork-tip> HEAD
+scripts/fork-missing-lines.sh <old-merge-base> <old-fork-tip> HEAD <files>
+```
+
+Re-port what is missing from `git diff <old-base> <old-tip> -- <old path>`.
+Line retention is a smoke alarm, not proof: finish with a functional check that
+each fork feature's call site exists (grep the key symbols).
+
 ## 3. The fork changes
 
 Four commits. Keep them separate and in this order.
@@ -90,6 +106,36 @@ done
 
 `LocalBuildBadge` only compiles under `LOCAL_BUILD`, so a non-zero count proves
 the flag was active.
+
+
+### Build flags, Metal, tests
+
+- Never pass `SWIFT_ACTIVE_COMPILATION_CONDITIONS` on the xcodebuild command
+  line: it overrides every package target and breaks swift-crypto ("Unable to
+  resolve module dependency: CCryptoBoringSSL"). Use
+  `'OTHER_SWIFT_FLAGS=$(inherited) -DFORK_BUILD'` plus
+  `-skipMacroValidation -skipPackagePluginValidation` (mlx-swift-lm macro).
+- MLX needs the Metal Toolchain: `xcodebuild -downloadComponent MetalToolchain`.
+  The first build compiles the Metal shaders; later incremental builds do not.
+- FluidAudio's diarizer sits behind the package trait `Diarizer` (enabled in the
+  project). Without it Nemotron3* / DiarizerModels vanish.
+- Verify with the FULL unit target (`-only-testing:VoiceInkTests`), not a suite
+  list: Swift Testing suite names differ from file names, so a list silently
+  skips suites.
+- Suites that touch `SpeakerLibraryStore.shared` must be nested in
+  `SharedSpeakerLibrarySuites` (serialized); otherwise they fail only in
+  parallel runs.
+
+### Fork invariants after a rebase
+
+- `SUFeedURL` is ours; bundle id is ours.
+- `DEVELOPMENT_TEAM` is the fork team on ALL targets (including new upstream
+  targets such as RefineXPC) and at project level.
+- `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` set on all targets.
+- `release.sh`, `release/appcast.xml` are ours.
+- `LicenseViewModel` local-mode bypass present.
+- LOCAL badge and `BuildStamp` present.
+- `UpdaterViewModel` does not auto-check in local builds.
 
 ## 5. THE BIG GOTCHA — TCC permissions after replacing the app
 
