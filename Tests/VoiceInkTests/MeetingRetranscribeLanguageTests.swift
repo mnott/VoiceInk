@@ -38,8 +38,15 @@ struct MeetingRetranscribeLanguageTests {
             supportedLanguages: LanguageDictionary.forProvider(isMultilingual: true, provider: .whisper),
             description: "test", speed: 1, accuracy: 1, ramUsage: 1)
         let mode = ModeConfig(name: "Dictation", isAIEnhancementEnabled: false, selectedLanguage: "de")
-        UserDefaults.standard.set("prompt-text", forKey: "TranscriptionPrompt")
-        defer { UserDefaults.standard.removeObject(forKey: "TranscriptionPrompt") }
+        let previous = UserDefaults.standard.object(forKey: "CustomLanguagePrompts")
+        UserDefaults.standard.set(["de": "prompt-text"], forKey: "CustomLanguagePrompts")
+        defer {
+            if let previous {
+                UserDefaults.standard.set(previous, forKey: "CustomLanguagePrompts")
+            } else {
+                UserDefaults.standard.removeObject(forKey: "CustomLanguagePrompts")
+            }
+        }
 
         let context = AudioTranscriptionService.retranscriptionRequestContext(for: whisper, mode: mode)
         #expect(context.language == "de")
