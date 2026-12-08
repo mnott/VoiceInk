@@ -305,6 +305,8 @@ else
             -project "$PROJECT_PATH" \
             -scheme "$SCHEME" \
             -configuration Release \
+            -skipMacroValidation \
+            -skipPackagePluginValidation \
             -archivePath "$ARCHIVE_PATH"
     fi
 
