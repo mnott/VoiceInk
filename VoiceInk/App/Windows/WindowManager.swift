@@ -87,7 +87,7 @@ class WindowManager: NSObject {
         window.backgroundColor = .clear
         window.isReleasedWhenClosed = false
         window.title = "VoiceInk"
-        window.collectionBehavior = [.fullScreenPrimary]
+        window.collectionBehavior = [.fullScreenPrimary, .moveToActiveSpace]
         window.level = .normal
         window.isOpaque = false
         window.isMovableByWindowBackground = false
