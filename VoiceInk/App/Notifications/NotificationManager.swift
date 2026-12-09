@@ -44,12 +44,7 @@ final class NotificationManager {
         generation += 1
         isHiding = false
         latestRequestID = item.id
-        // Menu actions run while AppKit tears the menu down; ordering a panel in or
-        // resizing hosting views there crashes in the constraint update. Present once
-        // the run loop is back in default mode.
-        RunLoop.main.perform(inModes: [.default]) { [weak self] in
-            MainActor.assumeIsolated { self?.present(item, countdown: countdown) }
-        }
+        present(item, countdown: countdown)
 
         scheduleDismiss(after: duration, id: item.id)
         NSAccessibility.post(
@@ -98,6 +93,7 @@ final class NotificationManager {
             withAnimation(.easeInOut(duration: 0.2)) {
                 presentation.item = item
                 presentation.countdown = countdown
+                presentation.pillSize = size
             }
             if let frame = Self.panelFrame(for: size, on: panel.screen ?? RecorderScreenResolver.resolve()) {
                 NSAnimationContext.runAnimationGroup { context in
@@ -115,6 +111,7 @@ final class NotificationManager {
             presentation.isShown = false
             presentation.item = item
             presentation.countdown = countdown
+            presentation.pillSize = size
             panel.setFrame(frame, display: true)
             panel.orderFrontRegardless()
             // Let the hidden state render once so the appearance animates.
@@ -189,7 +186,7 @@ final class NotificationManager {
     }
 
     private static func pillSize(for item: NotificationPresentation.Item) -> NSSize {
-        NSHostingView(
+        let size = NSHostingView(
             rootView: AppNotificationView(
                 title: item.title,
                 type: item.type,
@@ -199,6 +196,8 @@ final class NotificationManager {
                 actionButton: item.actionButton
             )
         ).fittingSize
+        // Whole points, so the panel and the fixed-size content never disagree.
+        return NSSize(width: ceil(size.width), height: ceil(size.height))
     }
 
     // Same resting position as before; the panel adds room below for the slide.
@@ -231,6 +230,7 @@ final class NotificationPresentation: ObservableObject {
 
     @Published var item: Item?
     @Published var isShown = false
+    @Published var pillSize = NSSize.zero
     @Published var countdown = NotificationCountdown(duration: 1, deadline: .distantFuture)
 }
 
@@ -257,7 +257,13 @@ private struct NotificationHostView: View {
                 .transition(.opacity)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        // Fixed to the panel size: a flexible frame lets the content and the panel
+        // chase each other's size in the window's constraint update.
+        .frame(
+            width: presentation.pillSize.width,
+            height: presentation.pillSize.height + NotificationManager.slideDistance,
+            alignment: .top
+        )
         .offset(y: moved ? NotificationManager.slideDistance : 0)
         .scaleEffect(moved ? 0.96 : 1, anchor: .bottom)
         .opacity(presentation.isShown ? 1 : 0)
