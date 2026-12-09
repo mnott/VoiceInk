@@ -232,6 +232,7 @@ final class MeetingAudioCapture: @unchecked Sendable {
         startDrainTimer()
         startSystemDiarizerIfEnabled()
         startMicDiarizerIfEnabled()
+        notifyIfSpeakerModelMissing()
         keepAwakeLock.withLock { $0.captureStarted() }
         logger.notice(
             "Meeting capture started: captureMode=\(String(describing: self.captureMode), privacy: .public) isCapturingSystemAudio=\(self.isCapturingSystemAudio, privacy: .public)"
@@ -276,6 +277,18 @@ final class MeetingAudioCapture: @unchecked Sendable {
     /// `captureMode` was `.inPerson` and the mic diarizer loaded in time (see `micDiarizer`).
     func finishedMicDiarizer() -> MeetingDiarizer? {
         tapQueue.sync { self.micDiarizer }
+    }
+
+    /// One notification per capture start when identification is wanted but the model is missing.
+    private func notifyIfSpeakerModelMissing() {
+        guard isCapturingSystemAudio || captureMode == .inPerson,
+            UserDefaults.standard.bool(forKey: PinnedDestinationSettingsKeys.identifyRemoteSpeakers),
+            !MeetingDiarizationModels.isDownloaded
+        else { return }
+        Task { @MainActor in
+            NotificationManager.shared.showNotification(
+                title: NameSpeakerManager.UnavailableReason.modelMissing.message, type: .warning, duration: 7.0)
+        }
     }
 
     /// Kicks off the (async) model load for live speaker identification, if system audio is being

@@ -438,3 +438,26 @@ struct BoundedMatchWaitTests {
         #expect(tracker.pendingMatchTask(forSlot: 1) == nil)
     }
 }
+
+// MARK: - Name Speaker unavailable reason
+
+struct NameSpeakerUnavailableReasonTests {
+    @Test func settingOffWins() {
+        #expect(NameSpeakerManager.unavailableReason(identifyRemoteSpeakers: false, modelDownloaded: false) == .settingOff)
+        #expect(NameSpeakerManager.unavailableReason(identifyRemoteSpeakers: false, modelDownloaded: true) == .settingOff)
+    }
+
+    @Test func missingModelWhenSettingOn() {
+        #expect(NameSpeakerManager.unavailableReason(identifyRemoteSpeakers: true, modelDownloaded: false) == .modelMissing)
+    }
+
+    @Test func noRemoteSpeakerYetWhenModelPresent() {
+        #expect(NameSpeakerManager.unavailableReason(identifyRemoteSpeakers: true, modelDownloaded: true) == .noRemoteSpeakerYet)
+    }
+
+    @Test func messagesAreDistinct() {
+        let all: [NameSpeakerManager.UnavailableReason] = [.modelMissing, .settingOff, .noRemoteSpeakerYet]
+        #expect(Set(all.map(\.message)).count == 3)
+        #expect(NameSpeakerManager.UnavailableReason.modelMissing.message.contains("Nemotron 3 Diarization"))
+    }
+}

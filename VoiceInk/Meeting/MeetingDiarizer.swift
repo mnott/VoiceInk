@@ -36,7 +36,10 @@ final class MeetingDiarizer: @unchecked Sendable {
     /// to load - callers fall back to the pre-diarization single-"Others" behaviour in either case,
     /// never triggering a download themselves.
     static func makeIfAvailable(config: Nemotron3Config) async -> MeetingDiarizer? {
-        guard MeetingDiarizationModels.isDownloaded else { return nil }
+        guard MeetingDiarizationModels.isDownloaded else {
+            staticLogger.notice("Nemotron 3 diarization model not downloaded or outdated; speakers will not be identified")
+            return nil
+        }
         do {
             let models = try await Nemotron3Models.loadFromHuggingFace(
                 config: config, computeUnits: MeetingDiarizationModels.computeUnits(for: config))

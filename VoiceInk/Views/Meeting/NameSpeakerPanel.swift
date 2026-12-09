@@ -21,8 +21,15 @@ final class NameSpeakerManager {
     }
 
     func show(engine: VoiceInkEngine) {
-        guard !isVisible, engine.isMeetingCaptureActive, engine.liveSpeakerTracker.state.mostRecentRemoteSlot != nil
-        else { return }
+        guard !isVisible, engine.isMeetingCaptureActive else { return }
+        guard engine.liveSpeakerTracker.state.mostRecentRemoteSlot != nil else {
+            let reason = Self.unavailableReason(
+                identifyRemoteSpeakers: UserDefaults.standard.bool(
+                    forKey: PinnedDestinationSettingsKeys.identifyRemoteSpeakers),
+                modelDownloaded: MeetingDiarizationModels.isDownloaded)
+            NotificationManager.shared.showNotification(title: reason.message, type: .warning, duration: 6.0)
+            return
+        }
 
         previousApp = NSWorkspace.shared.frontmostApplication
 
@@ -42,6 +49,30 @@ final class NameSpeakerManager {
         hostingController = controller
         panel = newPanel
         newPanel.makeKeyAndOrderFront(nil)
+    }
+
+    enum UnavailableReason: Equatable {
+        case modelMissing, settingOff, noRemoteSpeakerYet
+
+        var message: String {
+            switch self {
+            case .modelMissing:
+                return String(
+                    localized:
+                        "Speaker identification model missing or outdated. Download Nemotron 3 Diarization on the AI Models page.")
+            case .settingOff:
+                return String(localized: "Identify Remote Speakers is turned off in settings.")
+            case .noRemoteSpeakerYet:
+                return String(localized: "No remote speaker has been detected yet.")
+            }
+        }
+    }
+
+    /// Why Name Speaker has no remote speaker to name during a live meeting.
+    nonisolated static func unavailableReason(identifyRemoteSpeakers: Bool, modelDownloaded: Bool) -> UnavailableReason {
+        if !identifyRemoteSpeakers { return .settingOff }
+        if !modelDownloaded { return .modelMissing }
+        return .noRemoteSpeakerYet
     }
 
     func hide() {
