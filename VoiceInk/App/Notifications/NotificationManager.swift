@@ -14,6 +14,7 @@ final class NotificationManager {
     private var isHiding = false
     // Bumped by every show and hide, so a stale hide never closes a newer notification.
     private var generation = 0
+    private var latestRequestID: UUID?
 
     private init() {}
 
@@ -42,39 +43,12 @@ final class NotificationManager {
 
         generation += 1
         isHiding = false
-        let size = Self.pillSize(for: item)
-
-        if let panel, panel.isVisible, presentation.item != nil, presentation.isShown {
-            // Replace in place: the text cross-fades and the pill resizes.
-            withAnimation(.easeInOut(duration: 0.2)) {
-                presentation.item = item
-                presentation.countdown = countdown
-            }
-            if let frame = Self.panelFrame(for: size, on: panel.screen ?? RecorderScreenResolver.resolve()) {
-                NSAnimationContext.runAnimationGroup { context in
-                    context.duration = 0.2
-                    context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                    panel.animator().setFrame(frame, display: true)
-                }
-            }
-        } else {
-            guard let frame = Self.panelFrame(for: size, on: RecorderScreenResolver.resolve()) else {
-                return item.id
-            }
-            let panel = self.panel ?? makePanel()
-            self.panel = panel
-            presentation.isShown = false
-            presentation.item = item
-            presentation.countdown = countdown
-            panel.setFrame(frame, display: true)
-            panel.orderFrontRegardless()
-            // Let the hidden state render once so the appearance animates.
-            DispatchQueue.main.async { [presentation] in
-                guard presentation.item?.id == item.id else { return }
-                withAnimation(Self.appearAnimation) {
-                    presentation.isShown = true
-                }
-            }
+        latestRequestID = item.id
+        // Menu actions run while AppKit tears the menu down; ordering a panel in or
+        // resizing hosting views there crashes in the constraint update. Present once
+        // the run loop is back in default mode.
+        RunLoop.main.perform(inModes: [.default]) { [weak self] in
+            MainActor.assumeIsolated { self?.present(item, countdown: countdown) }
         }
 
         scheduleDismiss(after: duration, id: item.id)
@@ -114,6 +88,44 @@ final class NotificationManager {
     }
 
     // MARK: - Private
+
+    private func present(_ item: NotificationPresentation.Item, countdown: NotificationCountdown) {
+        guard latestRequestID == item.id else { return }
+        let size = Self.pillSize(for: item)
+
+        if let panel, panel.isVisible, presentation.item != nil, presentation.isShown {
+            // Replace in place: the text cross-fades and the pill resizes.
+            withAnimation(.easeInOut(duration: 0.2)) {
+                presentation.item = item
+                presentation.countdown = countdown
+            }
+            if let frame = Self.panelFrame(for: size, on: panel.screen ?? RecorderScreenResolver.resolve()) {
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0.2
+                    context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                    panel.animator().setFrame(frame, display: true)
+                }
+            }
+        } else {
+            guard let frame = Self.panelFrame(for: size, on: RecorderScreenResolver.resolve()) else {
+                return
+            }
+            let panel = self.panel ?? makePanel()
+            self.panel = panel
+            presentation.isShown = false
+            presentation.item = item
+            presentation.countdown = countdown
+            panel.setFrame(frame, display: true)
+            panel.orderFrontRegardless()
+            // Let the hidden state render once so the appearance animates.
+            DispatchQueue.main.async { [presentation] in
+                guard presentation.item?.id == item.id else { return }
+                withAnimation(Self.appearAnimation) {
+                    presentation.isShown = true
+                }
+            }
+        }
+    }
 
     private static var appearAnimation: Animation {
         NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
