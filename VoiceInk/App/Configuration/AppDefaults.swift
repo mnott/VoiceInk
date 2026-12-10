@@ -110,6 +110,7 @@ enum AppDefaults {
             OnboardingSettings.completedV2Key: false,
             OnboardingSettings.preparedV2Key: false,
             "enableAnnouncements": true,
+            "showOnScreenNotifications": true,
 
             // Clipboard
             "restoreClipboardAfterPaste": true,
