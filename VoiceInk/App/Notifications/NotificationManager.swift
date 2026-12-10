@@ -8,6 +8,23 @@ final class NotificationManager {
     // Room below the pill for the slide in and out.
     static let slideDistance: CGFloat = 10
 
+    static let showOnScreenNotificationsKey = "showOnScreenNotifications"
+
+    /// Pure decision: whether the pill panel should be presented for a toast.
+    /// Errors and toasts that need the user to act are always shown; info/success/warning
+    /// (and copied) without an action are hidden when the setting is off.
+    static func shouldPresent(type: AppNotificationView.NotificationType, hasAction: Bool, enabled: Bool) -> Bool {
+        if !enabled {
+            switch type {
+            case .error:
+                return true
+            default:
+                return hasAction
+            }
+        }
+        return true
+    }
+
     private let presentation = NotificationPresentation()
     private var panel: NSPanel?
     private var dismissTimer: Timer?
@@ -27,6 +44,17 @@ final class NotificationManager {
         onTap: (() -> Void)? = nil,
         actionButton: (label: String, action: () -> Void)? = nil
     ) -> UUID {
+        let hasAction = onTap != nil || actionButton != nil
+        let defaults = UserDefaults.standard
+        let enabled = defaults.object(forKey: Self.showOnScreenNotificationsKey) == nil
+            ? true
+            : defaults.bool(forKey: Self.showOnScreenNotificationsKey)
+        let shouldPresent = Self.shouldPresent(type: type, hasAction: hasAction, enabled: enabled)
+
+        if type == .error, playSound {
+            SoundManager.shared.playEscSound()
+        }
+
         let item = NotificationPresentation.Item(
             id: UUID(),
             title: title,
@@ -35,18 +63,16 @@ final class NotificationManager {
             onTap: onTap,
             actionButton: actionButton
         )
-        let countdown = NotificationCountdown(duration: duration, deadline: Date().addingTimeInterval(duration))
 
-        if type == .error, playSound {
-            SoundManager.shared.playEscSound()
+        if shouldPresent {
+            let countdown = NotificationCountdown(duration: duration, deadline: Date().addingTimeInterval(duration))
+            generation += 1
+            isHiding = false
+            latestRequestID = item.id
+            present(item, countdown: countdown)
+            scheduleDismiss(after: duration, id: item.id)
         }
 
-        generation += 1
-        isHiding = false
-        latestRequestID = item.id
-        present(item, countdown: countdown)
-
-        scheduleDismiss(after: duration, id: item.id)
         NSAccessibility.post(
             element: NSApp as Any,
             notification: .announcementRequested,

@@ -18,6 +18,7 @@ struct MenuBarView: View {
     @AppStorage(OnboardingSettings.completedV2Key) private var hasCompletedOnboardingV2 = false
     @ObservedObject private var pinnedDestinationManager = PinnedDestinationManager.shared
     @AppStorage(PinnedDestinationSettingsKeys.diarizeMicInPerson) private var diarizeMicInPerson = false
+    @AppStorage("showOnScreenNotifications") private var showOnScreenNotifications = true
     // ShortcutStore is not observable; bump this so recorded hotkeys in the Meeting
     // submenu refresh when a binding changes (same pattern as the Settings rows).
     @State private var shortcutBindingsRevision = 0
@@ -181,6 +182,8 @@ struct MenuBarView: View {
                 }
             }
             .keyboardShortcut("d", modifiers: [.command, .shift])
+
+            Toggle("Show on-screen notifications", isOn: $showOnScreenNotifications)
 
             Toggle(
                 "Launch at Login",

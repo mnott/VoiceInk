@@ -36,6 +36,21 @@ struct NotificationManagerTests {
         spin(0.3)
     }
 
+    @Test func shouldPresentTruthTable() {
+        // Enabled: always true
+        for type in Self.types {
+            #expect(NotificationManager.shouldPresent(type: type, hasAction: false, enabled: true))
+            #expect(NotificationManager.shouldPresent(type: type, hasAction: true, enabled: true))
+        }
+        // Disabled: error always true; info/success/warning without action false, with action true
+        #expect(NotificationManager.shouldPresent(type: .error, hasAction: false, enabled: false))
+        #expect(NotificationManager.shouldPresent(type: .error, hasAction: true, enabled: false))
+        for type in [AppNotificationView.NotificationType.info, .success, .warning, .copied] {
+            #expect(!NotificationManager.shouldPresent(type: type, hasAction: false, enabled: false))
+            #expect(NotificationManager.shouldPresent(type: type, hasAction: true, enabled: false))
+        }
+    }
+
     @Test func deferredPresentationShowsAndDismisses() {
         let manager = NotificationManager.shared
         _ = manager.showNotification(title: "First", type: .info, duration: 0.3, playSound: false)

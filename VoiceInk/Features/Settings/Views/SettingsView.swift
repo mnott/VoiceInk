@@ -17,6 +17,7 @@ struct SettingsView: View {
     @ObservedObject private var playbackController = PlaybackController.shared
     @AppStorage(OnboardingSettings.completedV2Key) private var hasCompletedOnboardingV2 = true
     @AppStorage("enableAnnouncements") private var enableAnnouncements = true
+    @AppStorage("showOnScreenNotifications") private var showOnScreenNotifications = true
     @AppStorage("restoreClipboardAfterPaste") private var restoreClipboardAfterPaste = true
     @AppStorage("clipboardRestoreDelay") private var clipboardRestoreDelay = 2.0
     @AppStorage(SmartPunctuation.settingsKey) private var smartPunctuationEnabled = false
@@ -300,6 +301,10 @@ struct SettingsView: View {
                     ))
                     .help("Checks for updates in the background while VoiceInk is running.")
                     .searchAnchor(.automaticUpdates)
+
+                Toggle("Show on-screen notifications", isOn: $showOnScreenNotifications)
+                    .help("Errors and notifications that need an action are always shown.")
+                    .searchAnchor(.showOnScreenNotifications)
 
                 Toggle("Show Announcements", isOn: $enableAnnouncements)
                     .onChange(of: enableAnnouncements) { _, newValue in
