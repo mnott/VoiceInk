@@ -3,24 +3,22 @@
     <channel>
         <title>VoiceInk</title>
         <item>
-            <title>2.3.0</title>
-            <pubDate>Tue, 08 Dec 2026 08:28:20 +0100</pubDate>
-            <sparkle:version>214</sparkle:version>
-            <sparkle:shortVersionString>2.3.0</sparkle:shortVersionString>
+            <title>2.3.1</title>
+            <pubDate>Thu, 10 Dec 2026 21:28:44 +0100</pubDate>
+            <sparkle:version>215</sparkle:version>
+            <sparkle:shortVersionString>2.3.1</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <description><![CDATA[<h3>What's New in VoiceInk 2.3.0</h3>
-<p>This release brings the fork up to date with the latest upstream VoiceInk, with all fork features (pinned destination, Meeting Capture with speaker identification, speaker library, extended history) carried over.</p>
+            <description><![CDATA[<h3>What's New in VoiceInk 2.3.1</h3>
+<p>A maintenance release with fixes for Meeting Capture and notifications.</p>
 <ul>
-  <li>🆕 <strong>Everything new from upstream VoiceInk</strong> — A redesigned interface and history, quick history panel, dashboard activity insights, in-app search for settings, and French and Japanese localisation.</li>
-  <li>🧠 <strong>More transcription models</strong> — ElevenLabs Scribe V3 streaming and Scribe V2 Medical, Voxtral 3, AssemblyAI STT-3.7 and Universal 3.6 Pro, Grok Voice Transcribe 2.0, Parakeet Ultra, OpenRouter transcription models, Zoom Scribe, and voice activity detection for FluidAudio transcription.</li>
-  <li>✍️ <strong>Better text output</strong> — Smart punctuation, direct typing and remote-desktop paste methods, clipboard restore, and blank recordings no longer paste a stray space.</li>
-  <li>📚 <strong>Auto Learn and dictionary</strong> — Auto Learn with a review and approval workflow, configurable provider, and dictionary import/export as JSON.</li>
-  <li>🎙️ <strong>Recording</strong> — Per-device microphone selection, recovery from insufficient audio capture, double-tap and mouse shortcuts, volume control for recording sounds.</li>
-  <li>📌 <strong>Fork features kept</strong> — Pinned destination with per-app delivery rules and Pin Frontmost Window in the menu bar, several shortcuts per action, Meeting Capture with live speaker labels, Identify Speakers and Build Samples on any recording, the speaker library with backup and restore, Recently Deleted, entry titles and multi-select in history.</li>
-  <li>🏷️ <strong>Build identity</strong> — Local builds can carry a build stamp shown next to the version.</li>
+  <li>🔕 <strong>Hide on-screen notifications</strong> — A new "Show on-screen notifications" switch in Settings and the menu bar hides status pop-ups, for example while sharing your screen. Errors and notifications that need an action are still shown.</li>
+  <li>🗣️ <strong>Name Speaker explains itself</strong> — Name Speaker and speaker identification now tell you why they are unavailable (setting off, speaker model missing, no remote speaker yet) instead of doing nothing.</li>
+  <li>🛠️ <strong>Notification crash fixed</strong> — Fixed a crash when a notification appeared, for example after Unpin in the menu bar.</li>
+  <li>🪟 <strong>Main window on the current desktop</strong> — The main window now opens on the desktop you are working on.</li>
+  <li>⚙️ <strong>Settings</strong> — Pinned destination and Meeting Capture settings render correctly in the new settings layout.</li>
 </ul>
 ]]></description>
-            <enclosure url="https://github.com/mnott/VoiceInk/releases/download/v2.3.0/VoiceInk.dmg" length="41610508" type="application/octet-stream" sparkle:edSignature="JWlJAe07ARo0fxC6kqngf8DzSk3NZNz5pHjxfKfPW0PPXv9ulXG1pZckz59bDs8GKF2Y7iNP6OXNos/ztM6kBQ=="/>
+            <enclosure url="https://github.com/mnott/VoiceInk/releases/download/v2.3.1/VoiceInk.dmg" length="41685051" type="application/octet-stream" sparkle:edSignature="XE9rkwEMTOsExROHVNje1BM8hC2dKB58mag42w7cRCr4NzY3ex2IWWNnD6HXkg72Q03qw7R0Y/au/n2VIDmICw=="/>
         </item>
     </channel>
 </rss>
